@@ -1,7 +1,7 @@
 // Cartão da pasta primarias (Documentos) e o indicador no topo do painel.
 import { el } from '../base/dom.js';
 import { ic } from '../lib/icones.js';
-import { estadoPasta, pastaSuportada, escolherPasta, reconectarPasta, esquecerPasta, sincronizar } from '../lib/pasta.js';
+import { estadoPasta, pastaSuportada, pastaDesligada, escolherPasta, reconectarPasta, esquecerPasta, sincronizar } from '../lib/pasta.js';
 import { TIPOS_PASTA } from '../lib/tiposPasta.js';
 
 const hora = (t) => (t ? new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '');
@@ -52,6 +52,9 @@ export function cartaoPasta() {
   ];
   const botao = (rotulo, fn, classe = 'btn-outline', icone = null) => el('button', { class: `btn ${classe} btn-sm`, type: 'button', onclick: fn }, [icone ? el('span', { html: icone, style: { display: 'inline-flex' } }) : null, rotulo]);
 
+  if (pastaDesligada) {
+    return el('section', { class: 'cartao doc-cartao pasta-cartao' }, topo('Versão de teste: a ligação com a pasta fica desligada, para os dados de exemplo não irem para as planilhas de verdade. Na versão oficial ela funciona normalmente.'));
+  }
   if (!pastaSuportada()) {
     return el('section', { class: 'cartao doc-cartao pasta-cartao' }, topo('A ligação com a pasta funciona no Chrome ou no Edge do computador. Neste navegador, use "Baixar preenchida" em cada planilha e salve por cima do arquivo da pasta.'));
   }

@@ -231,3 +231,62 @@ h1, h2, h3, h4 { font-weight: 700; letter-spacing: 0; }
 .acesso-cartao h3 { font-size: 24px; }
 .acesso-cartao p { color: var(--text-1); font-size: 14.5px; line-height: 1.5; }
 .marca-reframax { font-family: var(--font-display); font-weight: 700; letter-spacing: 0.14em; font-size: 13px; color: var(--accent-300); }
+
+/* ===================== Pré-visualização do checklist (formulário FOR.CEVP.001) ===================== */
+.folha-previa { max-width: 900px; }
+.ck-folha { display: flex; flex-direction: column; gap: 14px; }
+.ck-folha.ampliada { --ck-zoom: 1 !important; overflow-x: auto; }
+.ck-folha.ampliada .ck-pagina { flex-shrink: 0; }
+.ck-pagina {
+  width: 794px; zoom: var(--ck-zoom, 1); box-sizing: border-box; padding: 28px 30px 22px;
+  background: #fff; color: #000; font-family: Arial, Helvetica, sans-serif; font-size: 10.5px; line-height: 1.25;
+  border-radius: 4px; box-shadow: 0 6px 24px -8px rgba(0, 0, 0, 0.6);
+}
+.ck-pagina b { font-weight: 700; }
+.ck-cab { display: grid; grid-template-columns: 130px 1fr 150px; border: 1px solid #000; height: 68px; }
+.ck-cab > div { display: flex; align-items: center; justify-content: center; }
+.ck-cab > div + div { border-left: 1px solid #000; }
+.ck-sgi { font-weight: 700; font-size: 20px; color: #444; }
+.ck-titulo { font-weight: 700; font-size: 13px; text-align: center; }
+.ck-logo img { max-width: 128px; max-height: 40px; }
+.ck-linha { display: flex; align-items: center; gap: 8px; border: 1px solid #000; border-top: none; padding: 6px 8px; min-height: 30px; }
+.ck-elab { justify-content: flex-end; font-size: 9px; min-height: 22px; margin-bottom: 10px; border-top: none; }
+.ck-elab b:nth-of-type(2) { margin-left: 34px; }
+.ck-projeto { border-top: 1px solid #000; min-height: 62px; position: relative; padding-right: 160px; }
+.ck-projeto > b { width: 88px; flex-shrink: 0; }
+.ck-numero { position: absolute; right: 0; top: 0; bottom: 0; width: 150px; border-left: 1px solid #000; display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 15px; }
+.ck-numero span { min-width: 84px; height: 40px; display: flex; align-items: center; justify-content: center; background: #c6e0b4; font-weight: 700; font-size: 18px; }
+.ck-grade4 { display: grid; grid-template-columns: auto auto auto auto auto 1fr auto auto; column-gap: 10px; }
+.ck-tipo { gap: 26px; }
+.ck-tipo span, .ck-laudo span { display: inline-flex; align-items: center; gap: 8px; }
+.ck-caixa { display: inline-flex; width: 22px; height: 16px; border: 1px solid #000; align-items: center; justify-content: center; font-weight: 700; }
+.ck-local, .ck-datas { gap: 10px; }
+.ck-local span, .ck-datas span { margin-right: 18px; }
+.ck-itens, .ck-material { width: 100%; border-collapse: collapse; margin-top: 10px; }
+.ck-itens th { background: #2f75b5; color: #fff; font-weight: 700; padding: 4px; border: 1px solid #000; }
+.ck-itens td { padding: 2px 6px; border-left: 1px solid #000; border-right: 1px solid #000; border-bottom: 1px dotted #999; }
+.ck-itens td:first-child, .ck-itens td:last-child { text-align: center; width: 60px; }
+.ck-itens td:last-child { width: 100px; }
+.ck-itens .ck-grupo td { font-weight: 700; border-top: 1px solid #000; padding-top: 8px; }
+.ck-itens tbody { border-bottom: 1px solid #000; }
+.ck-fora { font-weight: 700; color: #b45309; }
+.ck-legenda { display: flex; gap: 46px; padding: 10px 8px; font-size: 9.5px; }
+.ck-faixa { background: #2f75b5; color: #fff; font-weight: 700; text-align: center; padding: 4px; border: 1px solid #000; }
+.ck-faixa.ck-cinza { background: #d9d9d9; color: #000; margin-top: 10px; }
+.ck-material { margin-top: 0; }
+.ck-material th, .ck-material td { border: 1px solid #000; text-align: center; padding: 3px 4px; font-size: 9.5px; }
+.ck-material th { font-weight: 700; }
+.ck-pagina-n { text-align: center; font-size: 9px; margin-top: 18px; }
+.ck-fotos { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; padding: 10px 26px 0; }
+.ck-lado { border: 1px solid #000; text-align: center; font-weight: 700; padding: 4px; margin-bottom: 10px; }
+.ck-foto { border: 1px solid #000; border-top: none; }
+.ck-fotos-lado > .ck-foto:nth-of-type(2) { border-top: 1px solid #000; }
+.ck-foto-titulo { text-align: center; font-weight: 700; padding: 3px; border-bottom: 1px solid #000; border-top: 1px solid #000; }
+.ck-foto-img { height: 160px; display: flex; align-items: center; justify-content: center; color: #999; }
+.ck-foto-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ck-laudo { justify-content: space-around; }
+.ck-obs { border: 1px solid #000; border-top: none; height: 64px; }
+.ck-assinaturas { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid #000; border-top: none; }
+.ck-assinaturas > div + div { border-left: 1px solid #000; }
+.ck-ass-cab { text-align: center; padding: 3px; border-bottom: 1px solid #000; }
+.ck-ass-corpo { height: 78px; display: flex; align-items: flex-end; padding: 6px 8px; }

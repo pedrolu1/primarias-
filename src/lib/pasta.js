@@ -13,7 +13,13 @@ const CHAVE_PASTA = 'pasta-primarias';
 const CHAVE_META = 'pasta-meta';
 const A_CADA = 60 * 1000;
 
-export const pastaSuportada = () => typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function';
+/**
+ * Na versão de teste (demonstração) a pasta fica desligada: os dados de
+ * exemplo não podem ir para as planilhas de verdade. VITE_PASTA_DEMO=1 liga
+ * de novo, só para os testes daqui.
+ */
+export const pastaDesligada = import.meta.env.VITE_DEMO === '1' && import.meta.env.VITE_PASTA_DEMO !== '1';
+export const pastaSuportada = () => !pastaDesligada && typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function';
 
 const estado = {
   carregada: false,
@@ -68,6 +74,7 @@ function ligar() {
 const aoVoltar = () => document.visibilityState === 'visible' && sincronizar();
 
 export async function escolherPasta() {
+  if (!pastaSuportada()) return;
   try {
     const pasta = await window.showDirectoryPicker({ id: 'primarias', mode: 'readwrite' });
     estado.pasta = pasta;

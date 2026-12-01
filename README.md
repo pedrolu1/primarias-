@@ -66,7 +66,14 @@ npm run build    # gera dist/
 2. **Publicar:** o site `reframax-primarias` da Netlify está ligado a este
    repositório (Site configuration → Build & deploy → Repository): cada push na
    `main` publica sozinho, com o build do `netlify.toml`. Se o build falhar, a
-   versão anterior continua no ar.
+   versão anterior continua no ar. Cada publicação na `main` gasta créditos do
+   plano da Netlify, então o trabalho vai para o ramo `trabalho`, que vira a
+   cópia de teste em https://trabalho--reframax-primarias.netlify.app (branch
+   deploy, que não gasta crédito; precisa estar ligado em Build & deploy →
+   Branches and deploy contexts → Branch deploys → `trabalho`). A cópia de
+   teste roda em modo demonstração, com dados de exemplo e sem a pasta
+   primarias. Aprovado o pacote, ele entra na `main` de uma vez (merge com
+   `--no-ff`).
 3. **Primeira conta:** abra o app e toque em "Criar conta". Essa conta vira o
    dono do app; as próximas aparecem para ele liberar na tela Usuários.
 4. **Senha e exclusão de contas:** Firebase → Configurações do projeto → Contas

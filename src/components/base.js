@@ -16,7 +16,8 @@ export function abrirFolha({ titulo, subtitulo = '', corpo, pe = null, aoFechar 
     setTimeout(() => fundo.remove(), 230);
     aoFechar?.();
   };
-  const esc = (e) => e.key === 'Escape' && fechar();
+  // Esc fecha só a folha de cima
+  const esc = (e) => e.key === 'Escape' && fundo === [...document.querySelectorAll('.folha-fundo')].pop() && fechar();
   const topoTitulo = el('div', {}, [el('h3', {}, titulo), subtitulo ? el('small', {}, subtitulo) : null]);
   // ao redesenhar o mesmo passo a rolagem fica onde estava; `topo` volta para o início
   const montar = ({ titulo: t, subtitulo: s, corpo: c, pe: p, topo = false }) => {

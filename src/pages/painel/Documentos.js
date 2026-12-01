@@ -16,6 +16,8 @@ import { cartaoPasta } from '../../components/pastaCartao.js';
 import { arquivoNaPasta } from '../../lib/pasta.js';
 import { MODELOS, modeloGuardado, estaOcupado, ocupar, escolherArquivo, gerarExcel, usarRedesenho } from '../../lib/excel.js';
 import { baixar, pdfChecklists } from '../../lib/documentos.js';
+import { abrirPreviaChecklist } from '../../components/checklistFolha.js';
+import { lerFotos } from '../../lib/banco.js';
 import { hoje, completa, rotuloBm, referenciaBm, periodoBm } from '../../lib/datas.js';
 import { toast } from '../../base/toast.js';
 
@@ -103,7 +105,7 @@ export function paginaDocumentos(ctx) {
       cartao(ic.camera(22), 'Checklist de entrega', `${qtd(rel.length, 'forno')} no BM ${rotuloBm(bmEscolhido)}; ${comFotos.length} com fotos no app.`, [
         el('div', { class: 'toolbar' }, [
           botaoPdf(`PDF do BM (${qtd(comFotos.length, 'forno')})`, () => comFotos.length ? ocupar('pdf-bm', async () => {
-            const r = await pdfChecklists(comFotos, { reduzido: true });
+            const r = await pdfChecklists(comFotos, { calc, reduzido: true });
             baixar(r.blob, `Checklists BM ${rotuloBm(bmEscolhido).replace('/', ' ')}.pdf`, 'application/pdf');
           }) : toast('Nenhum forno deste BM tem fotos no app.', 'info'), 'pdf-bm')
         ]),
@@ -113,10 +115,13 @@ export function paginaDocumentos(ctx) {
               el('span', { class: 'fraco' }, r.checklist?.numero ? `nº ${r.checklist.numero}` : 'sem nº'),
               statusChip(r.checklist?.status || 'pendente', r.checklist?.origem === 'planilha' ? 'Planilha' : NOME_STATUS[r.checklist?.status || 'pendente']),
               r.checklist && r.checklist.origem !== 'planilha'
-                ? botaoPdf('PDF', () => ocupar(`pdf-${r.fid}`, async () => {
-                    const x = await pdfChecklists([r]);
-                    baixar(x.blob, `Checklist ${r.fid}${r.checklist?.numero ? ` n${r.checklist.numero}` : ''}.pdf`, 'application/pdf');
-                  }), `pdf-${r.fid}`)
+                ? el('div', { class: 'toolbar', style: { gap: '6px' } }, [
+                    el('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: async () => abrirPreviaChecklist(calc, r.fid, await lerFotos(r.fid)) }, 'Ver'),
+                    botaoPdf('PDF', () => ocupar(`pdf-${r.fid}`, async () => {
+                      const x = await pdfChecklists([r], { calc });
+                      baixar(x.blob, `Checklist ${r.fid}${r.checklist?.numero ? ` n${r.checklist.numero}` : ''}.pdf`, 'application/pdf');
+                    }), `pdf-${r.fid}`)
+                  ])
                 : el('span')
             ])))
           : el('div', { class: 'vazio-convite' }, [el('strong', {}, 'Nenhum forno fechado neste BM'), 'Quando a última massa 1200 de um forno for lançada, ele entra aqui.'])

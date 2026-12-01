@@ -164,6 +164,10 @@ export function salvarFoto({ fornoId, slot, imagem, largura, altura, autor }) {
 export function enviarChecklist(fornoId, autor, obs = '') {
   semEsperar(setDoc(doc(db, 'prim_checklists', fornoId), { status: 'enviado', obs, enviadoPor: autor.nome, enviadoPorUid: autor.uid, enviadoEm: serverTimestamp(), enviadoEmLocal: Date.now() }, { merge: true }), 'o checklist');
 }
+/** Situação dos itens do formulário (OK, NC ou N/A); quem muda é o planejador. */
+export function salvarItensChecklist(fornoId, itens) {
+  semEsperar(setDoc(doc(db, 'prim_checklists', fornoId), { itens }, { merge: true }), 'a situação dos itens');
+}
 export function devolverChecklist(fornoId, por, motivo) {
   semEsperar(setDoc(doc(db, 'prim_checklists', fornoId), { status: 'devolvido', devolvidoPor: por, motivoDevolucao: motivo, devolvidoEm: serverTimestamp() }, { merge: true }), 'a devolução');
 }

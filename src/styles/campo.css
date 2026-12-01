@@ -301,6 +301,21 @@
 .foto-pendente { display: inline-flex; align-items: center; gap: 3px; font-size: 11.5px; font-weight: 700; color: var(--warn-500); }
 .foto-entrada { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .foto-grande { width: 100%; height: auto; border-radius: 12px; display: block; }
+/* espaço vazio com a foto de exemplo por baixo */
+.foto-vazia.com-exemplo { position: relative; width: 100%; height: 100%; overflow: hidden; justify-content: center; }
+.foto-exemplo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.38; filter: saturate(0.6); }
+.foto-exemplo-tag { position: absolute; bottom: 6px; left: 6px; font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: var(--r-full); background: rgba(12, 17, 29, 0.78); color: var(--text-1); }
+.foto-exemplo-acao { position: relative; display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; border-radius: var(--r-full); background: rgba(12, 17, 29, 0.82); color: var(--text-0); font-weight: 700; font-size: 13px; }
+/* itens do formulário (OK, NC, N/A) no checklist do planejador */
+.itens-ck { padding: 10px 12px; border-radius: var(--r-md); background: var(--bg-2); border: 1px solid var(--border-soft); }
+.itens-ck-grupo { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.itens-ck-grupo > strong { font-size: 13.5px; }
+.itens-ck-linha { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; font-size: 13px; color: var(--text-1); }
+.itens-ck-ops { display: inline-flex; gap: 4px; }
+.itens-ck-op { height: 28px; min-width: 40px; padding: 0 8px; border-radius: var(--r-sm); border: 1px solid var(--border); background: var(--bg-3); color: var(--text-1); font-weight: 700; font-size: 12px; cursor: pointer; }
+.itens-ck-op.ativo { background: var(--accent-grad); color: #fff; border-color: transparent; }
+.itens-ck-valor { font-weight: 700; font-size: 12.5px; color: #7fe39a; }
+.itens-ck-valor.fora { color: var(--warn-500); }
 .bloqueado-nota.aviso { color: var(--warn-500); }
 
 /* ===================== Sincronização (sem internet / pendentes) ===================== */

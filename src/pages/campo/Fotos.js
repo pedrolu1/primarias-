@@ -33,7 +33,7 @@ export function paginaFotos({ calc, perfil }) {
 
   return [
     el('h2', { style: { fontSize: '28px' } }, 'Fotos do checklist'),
-    el('p', { class: 'fraco', style: { fontSize: '14px', marginTop: '-10px' } }, 'Cada forno concluído precisa de 8 fotos: em cada lado, a abóbada inteira e as 3 manilhas instaladas e revestidas. Enviou, o planejador aprova e o número entra na medição.'),
+    el('p', { class: 'fraco', style: { fontSize: '14px', marginTop: '-10px' } }, 'Cada forno concluído precisa das 8 fotos do checklist: em cada lado, as 3 válvulas primárias e a abóbada. Antes de cada foto o app mostra o exemplo. Enviou, o planejador confere, aprova e o número entra na medição.'),
     devolvidos.length ? secao('Devolvidos para ajuste', devolvidos) : null,
     aFazer.length
       ? secao('Para fotografar', aFazer)

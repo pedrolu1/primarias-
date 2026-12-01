@@ -1,18 +1,24 @@
-// Checklist de entrega com fotos: 4 por lado do forno (abóbada inteira e as
-// 3 manilhas instaladas e revestidas), 8 no total. O líder tira e envia; o
-// planejador aprova (o número entra na relação da medição) ou devolve.
-// As fotos ficam guardadas no aparelho sem internet e sobem sozinhas depois.
+// Checklist de entrega com fotos, no padrão do formulário FOR.CEVP.001: em
+// cada lado, as 3 válvulas primárias e a abóbada, 8 no total. Antes de cada
+// foto o app mostra o exemplo de como tirar. O líder tira e envia; o
+// planejador confere os itens (OK, NC ou N/A), aprova (o número entra na
+// relação da medição) ou devolve. As fotos ficam guardadas no aparelho sem
+// internet e sobem sozinhas depois.
 import { el } from '../base/dom.js';
 import { abrirFolha, statusChip } from './base.js';
 import { ic } from '../lib/icones.js';
-import { SLOTS_FOTO, LADOS, rotulo } from '../data/obra.js';
-import { calcular, checklists, proximoNumeroChecklist } from '../lib/calculo.js';
-import { assinar, assinarFotos, salvarFoto, enviarChecklist, devolverChecklist, aprovarChecklist } from '../lib/banco.js';
+import { SLOTS_FOTO, LADOS, rotulo, ITENS_CHECKLIST, SITUACOES_ITEM } from '../data/obra.js';
+import { calcular, checklists, proximoNumeroChecklist, dadosChecklist } from '../lib/calculo.js';
+import { assinar, assinarFotos, salvarFoto, enviarChecklist, devolverChecklist, aprovarChecklist, salvarItensChecklist } from '../lib/banco.js';
 import { comprimirFoto } from '../lib/fotos.js';
 import { completa } from '../lib/datas.js';
 import { autorDe } from '../lib/acesso.js';
 import { vibrar, tocar, comemorar } from '../lib/efeitos.js';
 import { toast } from '../base/toast.js';
+import { abrirPreviaChecklist } from './checklistFolha.js';
+
+/** "Válvula primária P01" ou "Abóbada do lado LM", para os títulos das telas. */
+const nomeFoto = (s) => (s.nome.startsWith('P') ? `Válvula primária ${s.nome}` : `Abóbada do lado ${s.lado}`);
 
 export const NOME_STATUS = { pendente: 'Sem fotos', rascunho: 'Em andamento', enviado: 'Enviado para aprovação', devolvido: 'Devolvido para ajuste', aprovado: 'Aprovado' };
 
@@ -22,6 +28,7 @@ export function abrirChecklistFotos(fid, { perfil, modo = 'campo' }) {
   let calc = null;
   let fotos = {};
   const carregando = new Set();
+  let itensAbertos = false; // a lista de itens continua aberta quando a tela redesenha
   const pararEstado = assinar((estado) => {
     calc = calcular(estado);
     desenhar();
@@ -43,19 +50,21 @@ export function abrirChecklistFotos(fid, { perfil, modo = 'campo' }) {
       const f = fotos[s.id];
       const temSemImagem = !f && ck.fotos?.[s.id];
       const enviando = carregando.has(s.id);
-      const entrada = el('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'foto-entrada', onchange: (ev) => tirar(s, ev.target.files[0]) });
+      // espaço vazio no campo: mostra o exemplo; o toque abre o exemplo grande e a câmera
+      const comExemplo = !f && !travado && !enviando && !temSemImagem;
       const conteudo = enviando
         ? el('span', { class: 'foto-vazia' }, [el('span', { class: 'spinner' }), 'Preparando…'])
         : f
-          ? el('img', { src: f.imagem, alt: `${s.nome}, ${s.desc}`, loading: 'lazy' })
-          : el('span', { class: 'foto-vazia' }, [el('span', { html: travado ? ic.camera(26) : ic.camera(28) }), temSemImagem ? 'Carregando…' : travado ? 'Sem foto' : 'Tirar foto']);
+          ? el('img', { src: f.imagem, alt: `${s.titulo}, ${s.desc}`, loading: 'lazy' })
+          : comExemplo
+            ? el('span', { class: 'foto-vazia com-exemplo' }, [el('img', { src: s.exemplo, alt: '', class: 'foto-exemplo' }), el('span', { class: 'foto-exemplo-tag' }, 'Exemplo'), el('span', { class: 'foto-exemplo-acao' }, [el('span', { html: ic.camera(18) }), 'Tirar foto'])])
+            : el('span', { class: 'foto-vazia' }, [el('span', { html: ic.camera(26) }), temSemImagem ? 'Carregando…' : 'Sem foto']);
       return el('div', { class: `foto-slot${f ? ' tem' : ''}` }, [
         el('button', {
-          type: 'button', class: 'foto-botao', 'aria-label': `${s.nome}: ${f ? 'ver foto' : 'tirar foto'}`,
-          onclick: () => (f ? ampliar(s, f, travado) : !travado && entrada.click())
+          type: 'button', class: 'foto-botao', 'aria-label': `${s.titulo}: ${f ? 'ver foto' : 'tirar foto'}`,
+          onclick: () => (f ? ampliar(s, f, travado) : comExemplo ? verExemplo(s) : null)
         }, conteudo),
         el('div', { class: 'foto-rotulo' }, [el('strong', {}, s.nome), f?.pendente ? el('span', { class: 'foto-pendente', title: 'Guardada no aparelho, sobe quando tiver internet' }, [el('span', { html: ic.semNuvem(13) }), 'no aparelho']) : f ? el('span', { class: 'foto-ok', html: ic.check(13) }) : null]),
-        travado ? null : entrada
       ]);
     };
 
@@ -103,6 +112,7 @@ export function abrirChecklistFotos(fid, { perfil, modo = 'campo' }) {
           statusChip(ck.status, ck.numero ? `Nº ${ck.numero} · ${NOME_STATUS[ck.status]}` : NOME_STATUS[ck.status]),
           el('span', { class: 'fraco', style: { fontSize: '13.5px' } }, `${n} de ${SLOTS_FOTO.length} fotos`)
         ]),
+        el('button', { type: 'button', class: 'btn btn-outline btn-sm', style: { alignSelf: 'flex-start' }, onclick: () => abrirPreviaChecklist(calc, fid, fotos) }, [el('span', { html: ic.documento(16) }), 'Pré-visualizar o checklist']),
         ck.origem === 'planilha' ? el('p', { class: 'fraco', style: { fontSize: '13.5px' } }, 'Aprovado antes do app, conforme a planilha de medição.') : null,
         ck.status === 'devolvido' && ck.motivoDevolucao ? el('div', { class: 'bloqueado-nota aviso' }, [el('span', { html: ic.alert(15) }), `Devolvido por ${ck.devolvidoPor || 'planejador'}: ${ck.motivoDevolucao}`]) : null,
         pendentesEnvio ? el('div', { class: 'bloqueado-nota' }, [el('span', { html: ic.semNuvem(15) }), `${pendentesEnvio} foto${pendentesEnvio > 1 ? 's' : ''} guardada${pendentesEnvio > 1 ? 's' : ''} no aparelho. Sobe${pendentesEnvio > 1 ? 'm' : ''} sozinha${pendentesEnvio > 1 ? 's' : ''} quando tiver internet.`]) : null,
@@ -110,7 +120,8 @@ export function abrirChecklistFotos(fid, { perfil, modo = 'campo' }) {
           el('div', { class: 'titulo-secao', style: { fontSize: '18px' } }, [lado.nome, el('small', {}, `${SLOTS_FOTO.filter((s) => s.lado === lado.id && (fotos[s.id] || ck.fotos?.[s.id])).length} de 4`)]),
           el('div', { class: 'fotos-grade' }, SLOTS_FOTO.filter((s) => s.lado === lado.id).map(slot))
         ])),
-        modo === 'campo' && !travado ? el('p', { class: 'fraco', style: { fontSize: '12.5px' } }, 'Abóbada: a foto da abóbada inteira daquele lado. P01 a P06: cada manilha instalada e revestida. A data, a hora e o local saem gravados na foto.') : null,
+        modo === 'campo' && !travado ? el('p', { class: 'fraco', style: { fontSize: '12.5px' } }, 'Toque em cada espaço: o app mostra o exemplo de como tirar e abre a câmera. A data, a hora e o forno saem gravados na foto.') : null,
+        modo === 'campo' ? null : itensDoFormulario(fid, ck, modo === 'gestao' && ck.status !== 'aprovado'),
         travado && modo === 'campo' && ck.status === 'enviado' ? el('div', { class: 'bloqueado-nota' }, [el('span', { html: ic.lock(14) }), 'Enviado. Para trocar uma foto, peça ao planejador para devolver.']) : null
       ],
       pe: acoes.length ? acoes : null
@@ -136,9 +147,39 @@ export function abrirChecklistFotos(fid, { perfil, modo = 'campo' }) {
     }
   }
 
+  function verExemplo(s) {
+    const ex = abrirFolha({
+      titulo: `Como tirar: ${nomeFoto(s)}`,
+      subtitulo: s.desc,
+      corpo: [
+        el('img', { class: 'foto-grande', src: s.exemplo, alt: `Exemplo: ${s.titulo}` }),
+        el('p', { class: 'fraco', style: { fontSize: '13.5px' } }, 'Esta é a foto de referência do checklist. Enquadre a sua do mesmo jeito.')
+      ],
+      pe: [el('button', { type: 'button', class: 'btn btn-brasa', style: { flex: 1 }, onclick: () => { ex.fechar(); trocar(s); } }, [el('span', { html: ic.camera(20) }), 'Tirar foto'])]
+    });
+  }
+
+  /** Itens 1.1 a 4.6 do formulário: OK, a não ser que o planejador mude. */
+  function itensDoFormulario(fornoId, ck, editavel) {
+    const situacao = dadosChecklist(calc, fornoId).itens;
+    const mudar = (n, v) => salvarItensChecklist(fornoId, { ...(ck.itens || {}), [n]: v });
+    return el('details', { class: 'mais-detalhes itens-ck', open: itensAbertos, ontoggle: (ev) => { itensAbertos = ev.currentTarget.open; } }, [
+      el('summary', {}, `Itens do formulário (${Object.values(situacao).filter((v) => v !== 'OK').length ? `${Object.values(situacao).filter((v) => v !== 'OK').length} fora de OK` : 'todos OK'})`),
+      ...ITENS_CHECKLIST.map((g) => el('div', { class: 'itens-ck-grupo' }, [
+        el('strong', {}, `${g.id} ${g.titulo}`),
+        ...g.itens.map(([n, texto]) => el('div', { class: 'itens-ck-linha' }, [
+          el('span', {}, [el('b', {}, n), ` ${texto}`]),
+          editavel
+            ? el('div', { class: 'itens-ck-ops', role: 'radiogroup', 'aria-label': `Situação do item ${n}` }, SITUACOES_ITEM.map((v) => el('button', { type: 'button', role: 'radio', 'aria-checked': String(situacao[n] === v), class: `itens-ck-op${situacao[n] === v ? ' ativo' : ''}`, onclick: () => mudar(n, v) }, v)))
+            : el('span', { class: `itens-ck-valor${situacao[n] !== 'OK' ? ' fora' : ''}` }, situacao[n])
+        ]))
+      ]))
+    ]);
+  }
+
   function ampliar(s, f, travado) {
     const grande = abrirFolha({
-      titulo: `${s.nome} · ${s.lado === 'LM' ? 'lado máquina' : 'lado coque'}`,
+      titulo: nomeFoto(s),
       subtitulo: `${s.desc}${f.autor?.nome ? ` · por ${f.autor.nome}` : ''}`,
       corpo: [el('img', { class: 'foto-grande', src: f.imagem, alt: s.desc })],
       pe: travado ? null : [el('button', { type: 'button', class: 'btn btn-ghost', style: { flex: 1 }, onclick: () => { grande.fechar(); trocar(s); } }, [el('span', { html: ic.camera(18) }), 'Tirar de novo'])]
