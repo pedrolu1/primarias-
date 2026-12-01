@@ -103,7 +103,7 @@ export function paginaDocumentos(ctx) {
       cartao(ic.camera(22), 'Checklist de entrega', `${qtd(rel.length, 'forno')} no BM ${rotuloBm(bmEscolhido)}; ${comFotos.length} com fotos no app.`, [
         el('div', { class: 'toolbar' }, [
           botaoPdf(`PDF do BM (${qtd(comFotos.length, 'forno')})`, () => comFotos.length ? ocupar('pdf-bm', async () => {
-            const r = await pdfChecklists(comFotos, { reduzido: true });
+            const r = await pdfChecklists(comFotos, { calc, reduzido: true });
             baixar(r.blob, `Checklists BM ${rotuloBm(bmEscolhido).replace('/', ' ')}.pdf`, 'application/pdf');
           }) : toast('Nenhum forno deste BM tem fotos no app.', 'info'), 'pdf-bm')
         ]),
@@ -114,7 +114,7 @@ export function paginaDocumentos(ctx) {
               statusChip(r.checklist?.status || 'pendente', r.checklist?.origem === 'planilha' ? 'Planilha' : NOME_STATUS[r.checklist?.status || 'pendente']),
               r.checklist && r.checklist.origem !== 'planilha'
                 ? botaoPdf('PDF', () => ocupar(`pdf-${r.fid}`, async () => {
-                    const x = await pdfChecklists([r]);
+                    const x = await pdfChecklists([r], { calc });
                     baixar(x.blob, `Checklist ${r.fid}${r.checklist?.numero ? ` n${r.checklist.numero}` : ''}.pdf`, 'application/pdf');
                   }), `pdf-${r.fid}`)
                 : el('span')

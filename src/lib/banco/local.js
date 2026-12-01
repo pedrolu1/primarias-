@@ -190,6 +190,9 @@ export function salvarFoto({ fornoId, slot, imagem, largura, altura, autor }) {
 export function enviarChecklist(fornoId, autor, obs = '') {
   gravar((e) => ({ checklists: { ...e.checklists, [fornoId]: { ...(e.checklists[fornoId] || {}), status: 'enviado', obs, enviadoPor: autor.nome, enviadoPorUid: autor.uid, enviadoEmLocal: Date.now() } } }));
 }
+export function salvarItensChecklist(fornoId, itens) {
+  gravar((e) => ({ checklists: { ...e.checklists, [fornoId]: { ...(e.checklists[fornoId] || {}), itens } } }));
+}
 export function devolverChecklist(fornoId, por, motivo) {
   gravar((e) => ({ checklists: { ...e.checklists, [fornoId]: { ...(e.checklists[fornoId] || {}), status: 'devolvido', devolvidoPor: por, motivoDevolucao: motivo } } }));
 }

@@ -25,5 +25,6 @@ export const lerFotos = (fornoId) => b.lerFotos(fornoId);
 export const salvarFoto = (dados) => b.salvarFoto(dados);
 export const enviarChecklist = (fornoId, autor, obs) => b.enviarChecklist(fornoId, autor, obs);
 export const devolverChecklist = (fornoId, por, motivo) => b.devolverChecklist(fornoId, por, motivo);
+export const salvarItensChecklist = (fornoId, itens) => b.salvarItensChecklist(fornoId, itens);
 export const aprovarChecklist = (fornoId, por, minimo) => b.aprovarChecklist(fornoId, por, minimo);
 export const restaurarDemo = () => b.restaurarDemo();

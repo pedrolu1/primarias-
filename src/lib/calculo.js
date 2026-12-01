@@ -6,7 +6,7 @@ import { SEED_CURVA } from '../data/curva-seed.js';
 import { corrigirTexto } from './corretor.js';
 import {
   PRIMARIAS, FORNOS, ETAPAS, etapaPorId, contratoAtivo, blocosDa, fornoPorId, primariaPorId,
-  MATERIAIS, primariasDoAlvo, BATERIAS, RDO_ULTIMO, noMeio, SLOTS_FOTO, ORDEM_RDO, TITULO_SOPRAGEM, FERIADOS
+  MATERIAIS, primariasDoAlvo, BATERIAS, RDO_ULTIMO, noMeio, SLOTS_FOTO, ORDEM_RDO, TITULO_SOPRAGEM, FERIADOS, ITENS_CHECKLIST
 } from '../data/obra.js';
 import { somarDias, semana, hoje, diaUtil, bm, bmDaSemana, semanasDoBm, periodoBm, bmsEntre, inicioDaSemana } from './datas.js';
 
@@ -587,6 +587,29 @@ export function checklists(calc) {
 }
 
 export const proximoNumeroChecklist = (calc) => Math.max(0, ...Object.values(checklists(calc)).map((c) => c.numero || 0)) + 1;
+
+const MES_BM = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
+/** Período de medição como no formulário: "2026_11 (OUT-NOV)". */
+export function periodoMedicao(data) {
+  if (!data) return '';
+  const id = bm(data);
+  const m = Number(id.split('_')[1]);
+  return `${id} (${MES_BM[(m + 10) % 12]}-${MES_BM[m - 1]})`;
+}
+
+/**
+ * O que o formulário de checklist (FOR.CEVP.001) leva de cada forno: número,
+ * local, início (primeira etapa feita), término (forno concluído), período de
+ * medição e a situação de cada item (OK, a não ser que o planejador mude).
+ */
+export function dadosChecklist(calc, fid) {
+  const f = fornoPorId[fid];
+  const datas = f.prims.flatMap((id) => calc.feitas[primariaPorId[id].idx].filter(Boolean)).sort();
+  const ck = checklists(calc)[fid] || {};
+  const termino = calc.fornos[fid].concluidoEm || null;
+  const itens = Object.fromEntries(ITENS_CHECKLIST.flatMap((g) => g.itens.map(([n]) => [n, ck.itens?.[n] || 'OK'])));
+  return { fid, numero: ck.numero || null, bateria: f.bateria, bloco: f.bloco, forno: f.forno, lado: 'LM/LC', inicio: datas[0] || null, termino, periodo: periodoMedicao(termino), itens, checklist: ck };
+}
 
 // ---------------------------------------------------------------------------
 // Pessoas: o que cada um lançou (perfil e o lembrete no botão de lançar)

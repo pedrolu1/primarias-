@@ -106,17 +106,73 @@ export const TIPOS_OCORRENCIA = [
   { id: 'seguranca', nome: 'Segurança' }
 ];
 
-// Fotos do checklist de entrega: por lado do forno, uma da abóbada inteira e
-// uma de cada manilha instalada e revestida. 4 por lado, 8 por forno.
+// Fotos do checklist de entrega, na ordem do formulário FOR.CEVP.001: em cada
+// lado, as 3 válvulas primárias e a abóbada. `titulo` é o do formulário;
+// `exemplo`, a foto de referência mostrada antes de tirar.
 export const SLOTS_FOTO = [
-  { id: 'LM-abobada', lado: 'LM', nome: 'Abóbada', desc: 'Abóbada inteira, lado máquina' },
-  { id: 'LM-P01', lado: 'LM', nome: 'P01', desc: 'Manilha P01 instalada e revestida' },
-  { id: 'LM-P02', lado: 'LM', nome: 'P02', desc: 'Manilha P02 instalada e revestida' },
-  { id: 'LM-P03', lado: 'LM', nome: 'P03', desc: 'Manilha P03 instalada e revestida' },
-  { id: 'LC-abobada', lado: 'LC', nome: 'Abóbada', desc: 'Abóbada inteira, lado coque' },
-  { id: 'LC-P04', lado: 'LC', nome: 'P04', desc: 'Manilha P04 instalada e revestida' },
-  { id: 'LC-P05', lado: 'LC', nome: 'P05', desc: 'Manilha P05 instalada e revestida' },
-  { id: 'LC-P06', lado: 'LC', nome: 'P06', desc: 'Manilha P06 instalada e revestida' }
+  { id: 'LM-P01', lado: 'LM', nome: 'P01', titulo: 'VÁLVULA PRIMÁRIA Nº 01', desc: 'Válvula primária P01 pronta, enquadrada como no exemplo', exemplo: 'exemplos/LM-P01.jpg' },
+  { id: 'LM-P02', lado: 'LM', nome: 'P02', titulo: 'VÁLVULA PRIMÁRIA Nº 02', desc: 'Válvula primária P02 pronta, enquadrada como no exemplo', exemplo: 'exemplos/LM-P02.jpg' },
+  { id: 'LM-P03', lado: 'LM', nome: 'P03', titulo: 'VÁLVULA PRIMÁRIA Nº 03', desc: 'Válvula primária P03 pronta, enquadrada como no exemplo', exemplo: 'exemplos/LM-P03.jpg' },
+  { id: 'LM-abobada', lado: 'LM', nome: 'Abóbada', titulo: 'ABÓBADA (LADO LM)', desc: 'Abóbada do lado máquina revestida, como no exemplo', exemplo: 'exemplos/LM-abobada.jpg' },
+  { id: 'LC-P04', lado: 'LC', nome: 'P04', titulo: 'VÁLVULA PRIMÁRIA Nº 04', desc: 'Válvula primária P04 pronta, enquadrada como no exemplo', exemplo: 'exemplos/LC-P04.jpg' },
+  { id: 'LC-P05', lado: 'LC', nome: 'P05', titulo: 'VÁLVULA PRIMÁRIA Nº 05', desc: 'Válvula primária P05 pronta, enquadrada como no exemplo', exemplo: 'exemplos/LC-P05.jpg' },
+  { id: 'LC-P06', lado: 'LC', nome: 'P06', titulo: 'VÁLVULA PRIMÁRIA Nº 06', desc: 'Válvula primária P06 pronta, enquadrada como no exemplo', exemplo: 'exemplos/LC-P06.jpg' },
+  { id: 'LC-abobada', lado: 'LC', nome: 'Abóbada', titulo: 'ABÓBADA (LADO LC)', desc: 'Abóbada do lado coque revestida, como no exemplo', exemplo: 'exemplos/LC-abobada.jpg' }
+];
+
+// Formulário FOR.CEVP.001-R0 (checklist de entrega dos serviços das válvulas
+// primárias): o cabeçalho fixo, os itens e a tabela de material ficam como no
+// modelo da Reframax; o app preenche o número, o forno, as datas, o período
+// de medição, a situação dos itens e as fotos.
+export const CHECKLIST_MODELO = {
+  codigo: 'FOR.CEVP.001-R0',
+  elaboracao: '28/08/2025',
+  projeto: 'SERVIÇO DE REFRATÁRIO DE SUBSTITUIÇÃO DAS VÁLVULAS PRIMÁRIAS NOS FORNOS DA COQUERIA TERNIUM BRASIL',
+  centroCusto: '2071',
+  po: '6700373531',
+  desenho: 'CCP_02_C21_MDG_CSA_0020_004',
+  revisao: '1',
+  area: 'COQUERIA',
+  tipoServico: 'SUBSTITUIÇÃO',
+  tiposServico: ['REPARO', 'SUBSTITUIÇÃO', 'PRIMEIRA APLICAÇÃO']
+};
+export const SITUACOES_ITEM = ['OK', 'NC', 'N/A'];
+export const ITENS_CHECKLIST = [
+  { id: '1.0', titulo: 'Preparo da região de trabalho:', itens: [
+    ['1.1', 'Inspeção visual da frente de serviço'],
+    ['1.2', 'Conferência visual das cabeceiras da abóbada do forno'],
+    ['1.3', 'Limpeza, isolamento e sinalização do local'],
+    ['1.4', 'Montagem dos andaimes e/ou instalação da plataforma de acesso']
+  ] },
+  { id: '2.0', titulo: 'Demolição refratária:', itens: [
+    ['2.1', 'Inserção de manta cerâmica (tufo) no canal das primárias para vedação'],
+    ['2.2', 'Demolição / remoção do material isolante da abóbada superior'],
+    ['2.3', 'Desmontagem do material refratário (tijolos e manilhas remanescentes)'],
+    ['2.4', "Limpeza / descarte dos resíduos oriundos da demolição (5 S' s)"]
+  ] },
+  { id: '3.0', titulo: 'Instalação refratária:', itens: [
+    ['3.1', 'Medições e nivelamento da base para instalação'],
+    ['3.2', 'Instalação da manilha do novo modelo (monolítica)'],
+    ['3.3', 'Aplicação de concreto refratário (DENSO) no entorno da peça monolítica para fixação'],
+    ['3.4', 'Reassentar os tijolos remanescentes na abóbada do forno (se necessário)'],
+    ['3.5', 'Remoção de manta cerâmica (tufo) no canal das primárias para desobstrução']
+  ] },
+  { id: '4.0', titulo: 'Revestimento refratário:', itens: [
+    ['4.1', 'Limpeza / remoção do revestimento pré-existente na abóbada (se necessário)'],
+    ['4.2', 'Reassentar os tijolos remanescentes soltos ou fora de nível na abóbada do forno'],
+    ['4.3', 'Aplicação da sílica líquida (INJETBAR) nas trincas e juntas da abóbada'],
+    ['4.4', 'Intervalo de tempo (24 h) para a cura da sílica líquida (INJETBAR)'],
+    ['4.5', 'Aplicação da massa de fibra isolante (SILPLATE 1200) na abóbada (15 a 20 mm de espessura)'],
+    ["4.6", "Limpeza / descarte dos resíduos e embalagens (5 S' s)"]
+  ] }
+];
+// tabela de aplicação de material: valores do modelo, sem mudar por forno
+export const MATERIAIS_CHECKLIST = [
+  { desc: 'MANILHA REFRATÁRIA', espec: 'MONOLÍTICO', unid: 'PÇ', prev: 6, real: 6, validade: 'N/A' },
+  { desc: 'CONCRETO ISOLANTE', espec: 'CAST FIRE I RC', unid: 'KG', prev: 300, real: 300, validade: '' },
+  { desc: 'CONCRETO REFRATÁRIO DENSO', espec: 'DIDURIT F55-5-BR', unid: 'KG', prev: 150, real: 125, validade: '' },
+  { desc: 'SÍLICA LÍQUIDA', espec: 'INJETBAR CK', unid: 'KG', prev: 180, real: 160, validade: '' },
+  { desc: 'MASSA DE FIBRA ISOLANTE', espec: 'SILPLATE 1200 WR', unid: 'KG', prev: 600, real: 575, validade: '' }
 ];
 
 // RDO: um por dia útil; a numeração continua a da planilha (ajustável em Configuração).
