@@ -39,6 +39,13 @@ function linhaArquivo(tipo, e) {
   ]);
 }
 
+/** Arquivos e subpastas que não abriram na busca (OneDrive só na nuvem, permissão). */
+function avisosDaBusca(av) {
+  if (!av || (!av.ilegiveis.length && !av.puladas.length)) return null;
+  const itens = [...av.ilegiveis, ...av.puladas.map((p) => `${p}/`)];
+  return el('p', { class: 'fraco', style: { fontSize: '12.5px' } }, `Não consegui abrir: ${itens.join(', ')}. Se estiverem só na nuvem do OneDrive, clique com o botão direito e escolha "Sempre manter neste dispositivo".`);
+}
+
 export function cartaoPasta() {
   const e = estadoPasta();
   const topo = (texto, acoes = []) => [
@@ -58,17 +65,24 @@ export function cartaoPasta() {
   if (!pastaSuportada()) {
     return el('section', { class: 'cartao doc-cartao pasta-cartao' }, topo('A ligação com a pasta funciona no Chrome ou no Edge do computador. Neste navegador, use "Baixar preenchida" em cada planilha e salve por cima do arquivo da pasta.'));
   }
+  const erro = e.erro ? el('div', { class: 'bloqueado-nota aviso' }, [el('span', { html: ic.alert(15) }), e.erro]) : null;
   if (!e.pasta) {
-    return el('section', { class: 'cartao doc-cartao pasta-cartao' }, topo(
-      'Escolha a pasta primarias uma vez. Com o painel aberto neste computador, o app lê e grava as planilhas de lá: o que mudar no Excel aparece no app, e o que for lançado no app vai para o Excel (Gestão Visual, Curva S e RDO). Antes de mudar um arquivo, ele guarda uma cópia do dia em _backup_app.',
-      [botao('Escolher a pasta', escolherPasta, 'btn-primary', ic.pasta(15))]
-    ));
+    return el('section', { class: 'cartao doc-cartao pasta-cartao' }, [
+      ...topo(
+        'Escolha uma vez a pasta onde ficam as planilhas (no seu caso, "3º Contrato", dentro de # CONTRATO DE PRIMÁRIAS). Com o painel aberto neste computador, o app lê e grava as planilhas de lá: o que mudar no Excel aparece no app, e o que for lançado no app vai para o Excel (Gestão Visual, Curva S e RDO). Antes de mudar um arquivo, ele guarda uma cópia do dia em _backup_app. Pastas de backup e cópias ficam de fora.',
+        [botao('Escolher a pasta', escolherPasta, 'btn-primary', ic.pasta(15))]
+      ),
+      erro
+    ]);
   }
   if (e.permissao !== 'granted') {
-    return el('section', { class: 'cartao doc-cartao pasta-cartao' }, topo(
-      `O navegador pede a sua confirmação para voltar a usar a pasta "${e.pasta.name}". É um clique, sempre que o painel for aberto de novo.`,
-      [botao('Reconectar a pasta', reconectarPasta, 'btn-primary'), botao('Escolher outra', escolherPasta, 'btn-ghost')]
-    ));
+    return el('section', { class: 'cartao doc-cartao pasta-cartao' }, [
+      ...topo(
+        `O navegador pede a sua confirmação para voltar a usar a pasta "${e.pasta.name}". É um clique, sempre que o painel for aberto de novo. Se aparecer "Permitir em todas as visitas", escolha essa opção.`,
+        [botao('Reconectar a pasta', reconectarPasta, 'btn-primary'), botao('Escolher outra', escolherPasta, 'btn-ghost')]
+      ),
+      erro
+    ]);
   }
   const texto = `Pasta "${e.pasta.name}" conectada. ${e.rodando ? 'Sincronizando agora…' : e.ultima ? `Última verificação às ${hora(e.ultima)}. Olha de novo a cada minuto enquanto o painel estiver aberto.` : 'Verificando…'}`;
   return el('section', { class: 'cartao doc-cartao pasta-cartao' }, [
@@ -77,8 +91,9 @@ export function cartaoPasta() {
       botao('Trocar pasta', escolherPasta, 'btn-ghost'),
       botao('Desconectar', () => confirm('Desconectar a pasta? Os arquivos ficam como estão.') && esquecerPasta(), 'btn-ghost')
     ]),
-    e.erro ? el('div', { class: 'bloqueado-nota' }, e.erro) : null,
-    el('div', { class: 'pasta-lista' }, Object.keys(TIPOS_PASTA).map((t) => linhaArquivo(t, e)))
+    erro,
+    el('div', { class: 'pasta-lista' }, Object.keys(TIPOS_PASTA).map((t) => linhaArquivo(t, e))),
+    avisosDaBusca(e.achados?.avisos)
   ]);
 }
 

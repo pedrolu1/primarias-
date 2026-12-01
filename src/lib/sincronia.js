@@ -19,39 +19,66 @@ const BACKUPS_POR_ARQUIVO = 7;
 
 
 const ehPlanilha = (n) => /\.(xlsx|xlsm)$/i.test(n) && !n.startsWith('~$') && !n.startsWith('.');
+// pastas de cópias (a da equipe e a do app): têm planilhas com o mesmo nome e
+// a mesma data de modificação, e o app não pode ler nem gravar nelas
+const pastaDeCopias = (n) => n === PASTA_BACKUP || /backup|bkp|c[oó]pias?\b|^old$|antig|obsolet|lixeira/i.test(n);
 
-/** Lista as planilhas e as travas do Excel (~$) até 3 pastas abaixo. */
-export async function varrerPasta(dir, caminho = '', nivel = 0, saida = { arquivos: [], travas: [] }) {
-  for await (const [nome, h] of dir.entries()) {
-    if (h.kind === 'directory') {
-      if (nivel < 3 && nome !== PASTA_BACKUP && !nome.startsWith('.')) await varrerPasta(h, `${caminho}${nome}/`, nivel + 1, saida);
-    } else if (nome.startsWith('~$')) {
-      saida.travas.push({ nome, dir });
-    } else if (ehPlanilha(nome)) {
-      saida.arquivos.push({ nome, caminho: `${caminho}${nome}`, handle: h, dir });
+/**
+ * Lista as planilhas e as travas do Excel (~$) até 3 pastas abaixo. Uma
+ * subpasta que não abre (do OneDrive, só na nuvem, ou sem permissão) é
+ * pulada, sem derrubar a busca inteira.
+ */
+export async function varrerPasta(dir, caminho = '', nivel = 0, saida = { arquivos: [], travas: [], puladas: [] }) {
+  try {
+    for await (const [nome, h] of dir.entries()) {
+      if (h.kind === 'directory') {
+        if (nivel < 3 && !pastaDeCopias(nome) && !nome.startsWith('.')) await varrerPasta(h, `${caminho}${nome}/`, nivel + 1, saida);
+      } else if (nome.startsWith('~$')) {
+        saida.travas.push({ nome, dir });
+      } else if (ehPlanilha(nome)) {
+        saida.arquivos.push({ nome, caminho: `${caminho}${nome}`, handle: h, dir, nivel });
+      }
     }
+  } catch (err) {
+    // a pasta escolhida em si precisa abrir; as de dentro podem ficar de fora
+    if (!nivel) throw err;
+    saida.puladas.push(caminho.replace(/\/$/, ''));
   }
   return saida;
 }
 
-/** Para cada tipo, o arquivo mais recente com o nome certo. */
+/**
+ * Para cada tipo, o arquivo certo: o mais perto da pasta escolhida (as
+ * planilhas de trabalho ficam na raiz; cópias costumam estar em subpastas)
+ * e, no mesmo nível, o modificado por último. Arquivo que não abre (só na
+ * nuvem do OneDrive, por exemplo) fica de fora, com o motivo.
+ */
 export async function acharPlanilhas(dir) {
-  const { arquivos, travas } = await varrerPasta(dir);
+  const { arquivos, travas, puladas } = await varrerPasta(dir);
   const achados = {};
+  const ilegiveis = [];
   for (const a of arquivos) {
     const tipo = Object.keys(TIPOS_PASTA).find((t) => TIPOS_PASTA[t].teste(a.nome));
     if (!tipo) continue;
-    const file = await a.handle.getFile();
+    let file;
+    try {
+      file = await a.handle.getFile();
+    } catch {
+      ilegiveis.push(a.caminho);
+      continue;
+    }
     const item = { ...a, tipo, modificado: file.lastModified, tamanho: file.size, outros: [] };
     // o Excel cria "~$" + o nome (sem as 2 primeiras letras, se for comprido)
     item.aberto = travas.some((t) => t.dir === a.dir && (t.nome.slice(2) === a.nome || t.nome.slice(2) === a.nome.slice(2)));
     const atual = achados[tipo];
+    const melhor = !atual || item.nivel < atual.nivel || (item.nivel === atual.nivel && item.modificado > atual.modificado);
     if (!atual) achados[tipo] = item;
-    else if (item.modificado > atual.modificado) {
+    else if (melhor) {
       item.outros = [...atual.outros, atual.caminho];
       achados[tipo] = item;
     } else atual.outros.push(item.caminho);
   }
+  Object.defineProperty(achados, 'avisos', { value: { ilegiveis, puladas }, enumerable: false });
   return achados;
 }
 
