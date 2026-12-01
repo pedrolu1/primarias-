@@ -15,6 +15,7 @@ import { completa } from '../lib/datas.js';
 import { autorDe } from '../lib/acesso.js';
 import { vibrar, tocar, comemorar } from '../lib/efeitos.js';
 import { toast } from '../base/toast.js';
+import { abrirPreviaChecklist } from './checklistFolha.js';
 
 /** "Válvula primária P01" ou "Abóbada do lado LM", para os títulos das telas. */
 const nomeFoto = (s) => (s.nome.startsWith('P') ? `Válvula primária ${s.nome}` : `Abóbada do lado ${s.lado}`);
@@ -111,6 +112,7 @@ export function abrirChecklistFotos(fid, { perfil, modo = 'campo' }) {
           statusChip(ck.status, ck.numero ? `Nº ${ck.numero} · ${NOME_STATUS[ck.status]}` : NOME_STATUS[ck.status]),
           el('span', { class: 'fraco', style: { fontSize: '13.5px' } }, `${n} de ${SLOTS_FOTO.length} fotos`)
         ]),
+        el('button', { type: 'button', class: 'btn btn-outline btn-sm', style: { alignSelf: 'flex-start' }, onclick: () => abrirPreviaChecklist(calc, fid, fotos) }, [el('span', { html: ic.documento(16) }), 'Pré-visualizar o checklist']),
         ck.origem === 'planilha' ? el('p', { class: 'fraco', style: { fontSize: '13.5px' } }, 'Aprovado antes do app, conforme a planilha de medição.') : null,
         ck.status === 'devolvido' && ck.motivoDevolucao ? el('div', { class: 'bloqueado-nota aviso' }, [el('span', { html: ic.alert(15) }), `Devolvido por ${ck.devolvidoPor || 'planejador'}: ${ck.motivoDevolucao}`]) : null,
         pendentesEnvio ? el('div', { class: 'bloqueado-nota' }, [el('span', { html: ic.semNuvem(15) }), `${pendentesEnvio} foto${pendentesEnvio > 1 ? 's' : ''} guardada${pendentesEnvio > 1 ? 's' : ''} no aparelho. Sobe${pendentesEnvio > 1 ? 'm' : ''} sozinha${pendentesEnvio > 1 ? 's' : ''} quando tiver internet.`]) : null,
