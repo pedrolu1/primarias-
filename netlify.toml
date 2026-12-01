@@ -1,5 +1,7 @@
 # Netlify: site reframax-primarias (https://reframax-primarias.netlify.app),
-# ligado ao repositório: cada push na main monta e publica. Os cabeçalhos (cache
+# ligado ao repositório: cada push na main monta e publica (gasta créditos).
+# O ramo trabalho vira a cópia de teste em https://trabalho--reframax-primarias.netlify.app
+# (branch deploy, sem crédito), no modo demonstração e sem a pasta primarias. Os cabeçalhos (cache
 # e quem pode abrir o app dentro de outra página) ficam em public/_headers.
 [build]
   command = "npm run build"
@@ -9,6 +11,9 @@
 # Função /api/usuarios (senha provisória, exclusão, bloqueio e "esqueci a
 # senha"). O firebase-admin vai inteiro, sem empacotar, porque carrega arquivos
 # em tempo de execução.
+[context.trabalho.environment]
+  VITE_DEMO = "1"
+
 [functions]
   directory = "netlify/functions"
   node_bundler = "esbuild"
