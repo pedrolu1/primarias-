@@ -24,7 +24,7 @@ const ehPlanilha = (n) => /\.(xlsx|xlsm)$/i.test(n) && !n.startsWith('~$') && !n
 const pastaDeCopias = (n) => n === PASTA_BACKUP || /backup|bkp|c[oó]pias?\b|^old$|antig|obsolet|lixeira/i.test(n);
 
 /**
- * Lista as planilhas e as travas do Excel (~$) até 3 pastas abaixo. Uma
+ * Lista as planilhas e as travas do Excel (~$) até 5 pastas abaixo. Uma
  * subpasta que não abre (do OneDrive, só na nuvem, ou sem permissão) é
  * pulada, sem derrubar a busca inteira.
  */
@@ -32,7 +32,7 @@ export async function varrerPasta(dir, caminho = '', nivel = 0, saida = { arquiv
   try {
     for await (const [nome, h] of dir.entries()) {
       if (h.kind === 'directory') {
-        if (nivel < 3 && !pastaDeCopias(nome) && !nome.startsWith('.')) await varrerPasta(h, `${caminho}${nome}/`, nivel + 1, saida);
+        if (nivel < 5 && !pastaDeCopias(nome) && !nome.startsWith('.')) await varrerPasta(h, `${caminho}${nome}/`, nivel + 1, saida);
       } else if (nome.startsWith('~$')) {
         saida.travas.push({ nome, dir });
       } else if (ehPlanilha(nome)) {
@@ -57,9 +57,14 @@ export async function acharPlanilhas(dir) {
   const { arquivos, travas, puladas } = await varrerPasta(dir);
   const achados = {};
   const ilegiveis = [];
+  const semTipo = [];
   for (const a of arquivos) {
-    const tipo = Object.keys(TIPOS_PASTA).find((t) => TIPOS_PASTA[t].teste(a.nome));
-    if (!tipo) continue;
+    // o Windows e o OneDrive às vezes guardam o acento separado da letra
+    const tipo = Object.keys(TIPOS_PASTA).find((t) => TIPOS_PASTA[t].teste(a.nome.normalize('NFC')));
+    if (!tipo) {
+      semTipo.push(a.caminho);
+      continue;
+    }
     let file;
     try {
       file = await a.handle.getFile();
@@ -78,7 +83,7 @@ export async function acharPlanilhas(dir) {
       achados[tipo] = item;
     } else atual.outros.push(item.caminho);
   }
-  Object.defineProperty(achados, 'avisos', { value: { ilegiveis, puladas }, enumerable: false });
+  Object.defineProperty(achados, 'avisos', { value: { ilegiveis, puladas, semTipo, total: arquivos.length }, enumerable: false });
   return achados;
 }
 

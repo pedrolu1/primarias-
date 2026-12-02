@@ -13,7 +13,7 @@ function linhaArquivo(tipo, e) {
   let situacao;
   let classe = '';
   if (!a) {
-    situacao = t.auto ? 'Não encontrada na pasta. O nome precisa ter "' + { gestao: 'Gestão Visual', curva: 'Curva S', rdo: 'PLAN-RFX-002 ou RDO', resumo: 'Resumo' }[tipo] + '".' : 'Opcional: grava pela página Documentos.';
+    situacao = t.auto ? `Não encontrada em "${e.pasta?.name || 'pasta'}" nem nas subpastas. O nome do arquivo precisa ter "${{ gestao: 'Gestão Visual', curva: 'Curva S', rdo: 'PLAN-RFX-002 ou RDO', resumo: 'Resumo' }[tipo]}".` : 'Opcional: grava pela página Documentos.';
     classe = t.auto ? 'alerta' : '';
   } else if (r.erro) {
     situacao = r.erro;
@@ -39,11 +39,20 @@ function linhaArquivo(tipo, e) {
   ]);
 }
 
-/** Arquivos e subpastas que não abriram na busca (OneDrive só na nuvem, permissão). */
-function avisosDaBusca(av) {
-  if (!av || (!av.ilegiveis.length && !av.puladas.length)) return null;
-  const itens = [...av.ilegiveis, ...av.puladas.map((p) => `${p}/`)];
-  return el('p', { class: 'fraco', style: { fontSize: '12.5px' } }, `Não consegui abrir: ${itens.join(', ')}. Se estiverem só na nuvem do OneDrive, clique com o botão direito e escolha "Sempre manter neste dispositivo".`);
+/**
+ * O que a busca viu: arquivos que não abriram (OneDrive só na nuvem) e, se
+ * faltar alguma planilha, as planilhas da pasta com nome fora do padrão.
+ */
+function avisosDaBusca(e) {
+  const av = e.achados?.avisos;
+  if (!av) return null;
+  const falta = Object.keys(TIPOS_PASTA).some((t) => TIPOS_PASTA[t].auto && !e.achados[t]);
+  const linhas = [];
+  if (!av.total) linhas.push(`Não achei nenhuma planilha do Excel (.xlsx ou .xlsm) em "${e.pasta?.name}" nem nas subpastas. Confira se a pasta escolhida é a "3º Contrato", onde ficam a Gestão Visual, a Curva S e o RDO.`);
+  else if (falta && av.semTipo.length) linhas.push(`Planilhas que o app viu em "${e.pasta?.name}" e não reconheceu pelo nome: ${av.semTipo.slice(0, 10).join(', ')}${av.semTipo.length > 10 ? ` e mais ${av.semTipo.length - 10}` : ''}.`);
+  const naoAbriram = [...av.ilegiveis, ...av.puladas.map((p) => `${p}/`)];
+  if (naoAbriram.length) linhas.push(`Não consegui abrir: ${naoAbriram.join(', ')}. Se estiverem só na nuvem do OneDrive, clique com o botão direito e escolha "Sempre manter neste dispositivo".`);
+  return linhas.length ? el('div', { class: 'pilha', style: { gap: '6px' } }, linhas.map((t) => el('p', { class: 'fraco', style: { fontSize: '12.5px' } }, t))) : null;
 }
 
 export function cartaoPasta() {
@@ -93,7 +102,7 @@ export function cartaoPasta() {
     ]),
     erro,
     el('div', { class: 'pasta-lista' }, Object.keys(TIPOS_PASTA).map((t) => linhaArquivo(t, e))),
-    avisosDaBusca(e.achados?.avisos)
+    avisosDaBusca(e)
   ]);
 }
 
