@@ -78,7 +78,7 @@ export function cartaoPasta() {
   if (!e.pasta) {
     return el('section', { class: 'cartao doc-cartao pasta-cartao' }, [
       ...topo(
-        'Escolha uma vez a pasta onde ficam as planilhas (no seu caso, "3º Contrato", dentro de # CONTRATO DE PRIMÁRIAS). Com o painel aberto neste computador, o app lê e grava as planilhas de lá: o que mudar no Excel aparece no app, e o que for lançado no app vai para o Excel (Gestão Visual, Curva S e RDO). Antes de mudar um arquivo, ele guarda uma cópia do dia em _backup_app. Pastas de backup e cópias ficam de fora.',
+        'Escolha uma vez a pasta onde ficam as planilhas (no seu caso, "3º Contrato", dentro de # CONTRATO DE PRIMÁRIAS). Com o painel aberto neste computador, o app lê e grava as planilhas de lá: o que mudar no Excel aparece no app, e o que for lançado no app vai para o Excel (Gestão Visual e Curva S; o RDO, quando o planejador fecha no painel). Antes de mudar um arquivo, ele guarda uma cópia do dia em _backup_app. Pastas de backup e cópias ficam de fora.',
         [botao('Escolher a pasta', escolherPasta, 'btn-primary', ic.pasta(15))]
       ),
       erro

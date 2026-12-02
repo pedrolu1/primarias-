@@ -4,9 +4,8 @@
 // cara, nos testes), o cálculo atual e as ações de gravar no banco.
 //   - Gestão Visual: a base do mapa vem dela; os lançamentos voltam para ela.
 //   - Curva S: o previsto vem dela; o realizado volta para ela.
-//   - RDO: o último número e o acumulado de materiais vêm dele; o RDO do dia
-//     vira aba nova no primeiro lançamento e é atualizado a cada mudança até
-//     o planejador fechar.
+//   - RDO: o último número e o acumulado de materiais vêm dele; o RDO que o
+//     planejador fecha no painel vira a aba do dia, logo depois da última.
 // Antes de mudar um arquivo, o app guarda uma cópia do dia em _backup_app.
 import * as P from './planilhas.js';
 import { FORNOS, contratoAtivo } from '../data/obra.js';
@@ -88,9 +87,11 @@ export async function acharPlanilhas(dir) {
 }
 
 /**
- * RDOs que o app escreve na planilha a cada lançamento: os dias da última
- * semana depois do último RDO emitido pela equipe, com algo registrado. O
- * dia em preenchimento é reescrito a cada mudança; o fechado, uma vez só.
+ * RDOs que o app escreve na planilha: só os que o planejador fechou no
+ * painel, da última semana, depois do último RDO emitido pela equipe. Cada
+ * um é gravado uma vez (de novo só se for reaberto e fechado outra vez). O
+ * RDO em preenchimento não vai para o Excel, para não mexer no que a equipe
+ * estiver fazendo na planilha.
  */
 export function rdosParaGravar(calc) {
   const hj = hoje();
@@ -100,7 +101,7 @@ export function rdosParaGravar(calc) {
   for (let d = somarDias(hj, -7); d <= hj; d = somarDias(d, 1)) {
     if (d <= ultimo.data) continue;
     const r = rdoDoDia(calc, d);
-    if (!r.numero || (!r.atividades.length && !r.ocorrencias.length && !r.salvo)) continue;
+    if (!r.numero || !['fechado', 'assinado'].includes(r.status)) continue;
     const ja = doApp[r.numero];
     if (ja?.data === d && ['fechado', 'assinado'].includes(ja.status) && ja.status === r.status) continue;
     dias.push(r);
