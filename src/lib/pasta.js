@@ -90,18 +90,31 @@ export async function escolherPasta() {
       await sincronizar({ forcar: true });
     }
   } catch (err) {
-    if (err?.name !== 'AbortError') {
-      estado.erro = 'Não consegui abrir a pasta.';
-      avisar();
-    }
+    estado.erro = motivoAoEscolher(err);
+    avisar();
   }
+}
+
+/** O que dizer quando o navegador não entrega a pasta. */
+function motivoAoEscolher(err) {
+  const n = err?.name || '';
+  if (n === 'AbortError') return 'A pasta não foi conectada. Se o navegador disse que a pasta "contém arquivos do sistema", escolha a pasta "3º Contrato" em si, e não uma pasta acima dela (como Documentos ou OneDrive). Se você só fechou a janela, é só clicar de novo.';
+  if (n === 'NotAllowedError') return 'O navegador não deu permissão para mexer nos arquivos. Clique em "Escolher a pasta" de novo e, quando ele perguntar, escolha "Ver arquivos" e depois "Salvar alterações" (ou "Editar arquivos").';
+  if (n === 'SecurityError') return 'O navegador deste computador bloqueou o acesso a pastas. Em computador da empresa isso costuma ser uma regra do TI: peça para liberar o acesso a arquivos para reframax-primarias.netlify.app. Enquanto isso, use "Baixar preenchida" em cada planilha.';
+  if (n === 'TypeError') return 'Este navegador não conecta pastas. Use o Chrome ou o Edge do computador.';
+  return `Não consegui abrir a pasta (${n || 'erro desconhecido'}). Tente de novo; se continuar, me mande um print deste aviso.`;
 }
 
 /** Depois de recarregar a página o navegador pede de novo: precisa de um clique. */
 export async function reconectarPasta() {
-  if ((await verPermissao(true)) === 'granted') {
-    ligar();
-    await sincronizar();
+  try {
+    if ((await verPermissao(true)) === 'granted') {
+      estado.erro = null;
+      ligar();
+      await sincronizar();
+    } else estado.erro = 'O navegador não liberou a pasta. Clique em "Reconectar a pasta" e escolha "Permitir" (ou "Editar arquivos").';
+  } catch (err) {
+    estado.erro = motivoAoEscolher(err);
   }
   avisar();
 }

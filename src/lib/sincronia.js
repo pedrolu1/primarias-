@@ -4,9 +4,8 @@
 // cara, nos testes), o cálculo atual e as ações de gravar no banco.
 //   - Gestão Visual: a base do mapa vem dela; os lançamentos voltam para ela.
 //   - Curva S: o previsto vem dela; o realizado volta para ela.
-//   - RDO: o último número e o acumulado de materiais vêm dele; o RDO do dia
-//     vira aba nova no primeiro lançamento e é atualizado a cada mudança até
-//     o planejador fechar.
+//   - RDO: o último número e o acumulado de materiais vêm dele; o RDO que o
+//     planejador fecha no painel vira a aba do dia, logo depois da última.
 // Antes de mudar um arquivo, o app guarda uma cópia do dia em _backup_app.
 import * as P from './planilhas.js';
 import { FORNOS, contratoAtivo } from '../data/obra.js';
@@ -19,46 +18,80 @@ const BACKUPS_POR_ARQUIVO = 7;
 
 
 const ehPlanilha = (n) => /\.(xlsx|xlsm)$/i.test(n) && !n.startsWith('~$') && !n.startsWith('.');
+// pastas de cópias (a da equipe e a do app): têm planilhas com o mesmo nome e
+// a mesma data de modificação, e o app não pode ler nem gravar nelas
+const pastaDeCopias = (n) => n === PASTA_BACKUP || /backup|bkp|c[oó]pias?\b|^old$|antig|obsolet|lixeira/i.test(n);
 
-/** Lista as planilhas e as travas do Excel (~$) até 3 pastas abaixo. */
-export async function varrerPasta(dir, caminho = '', nivel = 0, saida = { arquivos: [], travas: [] }) {
-  for await (const [nome, h] of dir.entries()) {
-    if (h.kind === 'directory') {
-      if (nivel < 3 && nome !== PASTA_BACKUP && !nome.startsWith('.')) await varrerPasta(h, `${caminho}${nome}/`, nivel + 1, saida);
-    } else if (nome.startsWith('~$')) {
-      saida.travas.push({ nome, dir });
-    } else if (ehPlanilha(nome)) {
-      saida.arquivos.push({ nome, caminho: `${caminho}${nome}`, handle: h, dir });
+/**
+ * Lista as planilhas e as travas do Excel (~$) até 5 pastas abaixo. Uma
+ * subpasta que não abre (do OneDrive, só na nuvem, ou sem permissão) é
+ * pulada, sem derrubar a busca inteira.
+ */
+export async function varrerPasta(dir, caminho = '', nivel = 0, saida = { arquivos: [], travas: [], puladas: [] }) {
+  try {
+    for await (const [nome, h] of dir.entries()) {
+      if (h.kind === 'directory') {
+        if (nivel < 5 && !pastaDeCopias(nome) && !nome.startsWith('.')) await varrerPasta(h, `${caminho}${nome}/`, nivel + 1, saida);
+      } else if (nome.startsWith('~$')) {
+        saida.travas.push({ nome, dir });
+      } else if (ehPlanilha(nome)) {
+        saida.arquivos.push({ nome, caminho: `${caminho}${nome}`, handle: h, dir, nivel });
+      }
     }
+  } catch (err) {
+    // a pasta escolhida em si precisa abrir; as de dentro podem ficar de fora
+    if (!nivel) throw err;
+    saida.puladas.push(caminho.replace(/\/$/, ''));
   }
   return saida;
 }
 
-/** Para cada tipo, o arquivo mais recente com o nome certo. */
+/**
+ * Para cada tipo, o arquivo certo: o mais perto da pasta escolhida (as
+ * planilhas de trabalho ficam na raiz; cópias costumam estar em subpastas)
+ * e, no mesmo nível, o modificado por último. Arquivo que não abre (só na
+ * nuvem do OneDrive, por exemplo) fica de fora, com o motivo.
+ */
 export async function acharPlanilhas(dir) {
-  const { arquivos, travas } = await varrerPasta(dir);
+  const { arquivos, travas, puladas } = await varrerPasta(dir);
   const achados = {};
+  const ilegiveis = [];
+  const semTipo = [];
   for (const a of arquivos) {
-    const tipo = Object.keys(TIPOS_PASTA).find((t) => TIPOS_PASTA[t].teste(a.nome));
-    if (!tipo) continue;
-    const file = await a.handle.getFile();
+    // o Windows e o OneDrive às vezes guardam o acento separado da letra
+    const tipo = Object.keys(TIPOS_PASTA).find((t) => TIPOS_PASTA[t].teste(a.nome.normalize('NFC')));
+    if (!tipo) {
+      semTipo.push(a.caminho);
+      continue;
+    }
+    let file;
+    try {
+      file = await a.handle.getFile();
+    } catch {
+      ilegiveis.push(a.caminho);
+      continue;
+    }
     const item = { ...a, tipo, modificado: file.lastModified, tamanho: file.size, outros: [] };
     // o Excel cria "~$" + o nome (sem as 2 primeiras letras, se for comprido)
     item.aberto = travas.some((t) => t.dir === a.dir && (t.nome.slice(2) === a.nome || t.nome.slice(2) === a.nome.slice(2)));
     const atual = achados[tipo];
+    const melhor = !atual || item.nivel < atual.nivel || (item.nivel === atual.nivel && item.modificado > atual.modificado);
     if (!atual) achados[tipo] = item;
-    else if (item.modificado > atual.modificado) {
+    else if (melhor) {
       item.outros = [...atual.outros, atual.caminho];
       achados[tipo] = item;
     } else atual.outros.push(item.caminho);
   }
+  Object.defineProperty(achados, 'avisos', { value: { ilegiveis, puladas, semTipo, total: arquivos.length }, enumerable: false });
   return achados;
 }
 
 /**
- * RDOs que o app escreve na planilha a cada lançamento: os dias da última
- * semana depois do último RDO emitido pela equipe, com algo registrado. O
- * dia em preenchimento é reescrito a cada mudança; o fechado, uma vez só.
+ * RDOs que o app escreve na planilha: só os que o planejador fechou no
+ * painel, da última semana, depois do último RDO emitido pela equipe. Cada
+ * um é gravado uma vez (de novo só se for reaberto e fechado outra vez). O
+ * RDO em preenchimento não vai para o Excel, para não mexer no que a equipe
+ * estiver fazendo na planilha.
  */
 export function rdosParaGravar(calc) {
   const hj = hoje();
@@ -68,7 +101,7 @@ export function rdosParaGravar(calc) {
   for (let d = somarDias(hj, -7); d <= hj; d = somarDias(d, 1)) {
     if (d <= ultimo.data) continue;
     const r = rdoDoDia(calc, d);
-    if (!r.numero || (!r.atividades.length && !r.ocorrencias.length && !r.salvo)) continue;
+    if (!r.numero || !['fechado', 'assinado'].includes(r.status)) continue;
     const ja = doApp[r.numero];
     if (ja?.data === d && ['fechado', 'assinado'].includes(ja.status) && ja.status === r.status) continue;
     dias.push(r);
