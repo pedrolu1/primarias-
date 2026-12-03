@@ -1,8 +1,14 @@
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import { fileURLToPath } from 'node:url';
+
+// jsPDF carrega estas bibliotecas só para PDF a partir de HTML ou SVG, que o
+// app não faz: ficam de fora do build (cerca de 380 KB a menos na publicação)
+const sem = (nome) => ({ find: new RegExp(`^${nome}$`), replacement: fileURLToPath(new URL('./src/lib/vazio/index.js', import.meta.url)) });
 
 export default defineConfig({
   base: './',
+  resolve: { alias: [sem('html2canvas'), sem('dompurify'), sem('canvg')] },
   build: {
     outDir: 'dist',
     emptyOutDir: true,
@@ -13,7 +19,6 @@ export default defineConfig({
   plugins: [
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icons/*.png'],
       manifest: {
         id: './',
         name: 'REFRAMAX Primárias',
@@ -35,8 +40,6 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,jpg,ico,woff2}'],
-        // partes opcionais do jsPDF (HTML e SVG) que o app não usa: não vão para o celular
-        globIgnores: ['**/html2canvas*', '**/purify*', '**/index.es-*'],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024
       }
     })

@@ -5,7 +5,7 @@
 // Com VITE_DEMO=1 (npm run demo) o app roda sem Firebase, com os dados só no
 // navegador (modo demonstração).
 import { initializeApp } from 'firebase/app';
-import { getAuth, setPersistence, browserLocalPersistence } from 'firebase/auth';
+import { initializeAuth, browserLocalPersistence, indexedDBLocalPersistence } from 'firebase/auth';
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, CACHE_SIZE_UNLIMITED } from 'firebase/firestore';
 import { CONFIG_FIREBASE } from './firebase-config.js';
 
@@ -15,8 +15,9 @@ let auth;
 let db;
 if (firebaseConfigured) {
   const app = initializeApp(CONFIG_FIREBASE);
-  auth = getAuth(app);
-  setPersistence(auth, browserLocalPersistence).catch(() => {});
+  // só login por e-mail e senha, guardado no aparelho: sem o código de login
+  // por janela (Google etc.) que o getAuth traz junto
+  auth = initializeAuth(app, { persistence: [browserLocalPersistence, indexedDBLocalPersistence] });
   db = initializeFirestore(app, {
     localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager(), cacheSizeBytes: CACHE_SIZE_UNLIMITED })
   });

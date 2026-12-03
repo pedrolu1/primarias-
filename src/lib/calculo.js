@@ -50,6 +50,10 @@ function montarBase({ epoch, baterias, valores = 4 }) {
   return base;
 }
 const baseDoApp = montarBase({ epoch: SEED_EPOCH, baterias: SEED_BATERIAS, valores: SEED_VALORES_POR_PRIMARIA });
+// fornos que já estavam concluídos quando o app começou: o checklist deles foi
+// feito na planilha (nº 1 a 108). Qualquer forno concluído depois, lançado no
+// app ou anotado na Gestão Visual, precisa das fotos no app.
+const concluidosAntesDoApp = new Set(FORNOS.filter((f) => f.prims.every((id) => baseDoApp[primariaPorId[id].idx][IDX.massa1200])).map((f) => f.id));
 let baseImportada = { fonte: null, base: null };
 function baseAtual(estado) {
   const fonte = estado.base;
@@ -73,7 +77,9 @@ export function calcular(estado) {
     for (const pid of l.prims) {
       const p = primariaPorId[pid];
       if (!p) continue;
-      if (!feitas[p.idx][e] || l.data < feitas[p.idx][e]) {
+      // mesma data da base também é do lançamento: o app grava os lançamentos
+      // na Gestão Visual e depois lê a planilha de volta como base
+      if (!feitas[p.idx][e] || l.data < feitas[p.idx][e] || (l.data === feitas[p.idx][e] && !quem[p.idx][e])) {
         feitas[p.idx][e] = l.data;
         quem[p.idx][e] = l.id;
       }
@@ -90,7 +96,6 @@ export function calcular(estado) {
     const ids = f.prims.map((id) => primariaPorId[id].idx);
     const finais = ids.map((i) => feitas[i][I_MASSA]);
     const concluidoEm = finais.every(Boolean) ? finais.reduce((a, b) => (a > b ? a : b)) : null;
-    const fechouLanc = concluidoEm ? ids.map((i) => quem[i][I_MASSA]).find((q, k) => q && finais[k] === concluidoEm) || null : null;
     const andaime = {};
     for (const lado of ['LM', 'LC']) {
       const doLado = ids.filter((i) => PRIMARIAS[i].lado === lado);
@@ -98,7 +103,7 @@ export function calcular(estado) {
       const desmontado = doLado.every((i) => feitas[i][IDX.desmontagem]);
       andaime[lado] = desmontado ? 'desmontado' : montado ? 'montado' : null;
     }
-    fornos[f.id] = { concluidoEm, fechouLanc, niveis: ids.map((i) => nivel[i]), minimo: Math.min(...ids.map((i) => nivel[i])), andaime };
+    fornos[f.id] = { concluidoEm, niveis: ids.map((i) => nivel[i]), minimo: Math.min(...ids.map((i) => nivel[i])), andaime };
   }
   const blocos = {};
   for (const bat of BATERIAS) {
@@ -560,16 +565,26 @@ export function observacoesSugeridas(rdo) {
 // ---------------------------------------------------------------------------
 // Checklist de entrega: 8 fotos por forno (abóbada + 3 manilhas, em cada
 // lado). O líder tira e envia; o planejador aprova e o número entra na
-// medição. Os fornos que vieram da planilha entram aprovados, numerados na
-// ordem em que os blocos fecharam e, dentro do bloco, pela ordem dos fornos.
+// medição. Os fornos que já estavam concluídos quando o app começou entram
+// aprovados (o checklist deles está na planilha), numerados na ordem em que os
+// blocos fecharam e, dentro do bloco, pela ordem dos fornos.
 // ---------------------------------------------------------------------------
+// o resultado vale para o cálculo inteiro (que muda a cada lançamento ou
+// edição) e é pedido muitas vezes por tela: calcula uma vez só por versão
+const checklistsPorCalc = new WeakMap();
 export function checklists(calc) {
+  let mapa = checklistsPorCalc.get(calc);
+  if (!mapa) checklistsPorCalc.set(calc, (mapa = montarChecklists(calc)));
+  return mapa;
+}
+
+function montarChecklists(calc) {
   const bat = contratoAtivo().bateria;
   const salvos = calc.estado.checklists || {};
   const concluidos = FORNOS.filter((f) => f.bateria === bat && calc.fornos[f.id].concluidoEm);
   const fimDoBloco = (bl) => concluidos.filter((f) => f.bloco === bl).map((f) => calc.fornos[f.id].concluidoEm).sort().pop();
   const daPlanilha = concluidos
-    .filter((f) => !calc.fornos[f.id].fechouLanc && !salvos[f.id])
+    .filter((f) => concluidosAntesDoApp.has(f.id) && !salvos[f.id])
     .sort((a, b) => fimDoBloco(a.bloco).localeCompare(fimDoBloco(b.bloco)) || a.bloco.localeCompare(b.bloco) || a.forno - b.forno);
   const mapa = {};
   daPlanilha.forEach((f, i) => {
