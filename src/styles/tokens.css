@@ -4,6 +4,9 @@
    a etapa no mapa e nos gráficos e foram validadas para daltonismo neste fundo.
    O âmbar marca o modo demonstração e a primária que acabou de mudar. */
 :root {
+  color-scheme: dark;
+
+  /* superfícies */
   --bg-0: #0c111d;
   --bg-1: #111829;
   --bg-2: #161f33;
@@ -19,13 +22,22 @@
   --text-2: #8995b0;
   --text-3: #58637d;
 
-  --reframax: #1c4497;
+  /* marca e ações */
   --accent-500: #2f62d6;
   --accent-400: #5a86f0;
   --accent-300: #9db8ff;
   --on-accent: #ffffff;
   --accent-glow: rgba(47, 98, 214, 0.4);
   --accent-grad: linear-gradient(135deg, #1c4497 0%, #2a5bcc 55%, #3d74ef 100%);
+
+  /* sinais (não seguem o azul da marca): verde claro x vermelho escuro, com
+     claridade bem diferente, para distinguir mesmo com daltonismo */
+  --ok-500: #4ade80;
+  --warn-500: #ffcc4d;
+  --danger-500: #ef4444;
+  /* informação neutra: ciano, para não confundir com ação da marca */
+  --info-500: #17b3a3;
+  --info-glow: rgba(23, 179, 163, 0.16);
 
   /* âmbar: modo demonstração e primária que acabou de mudar no mapa */
   --brasa-clara: #ffb02e;
@@ -40,6 +52,7 @@
   --e-pendente: #222d45;
   /* andaime montado: amarelo de andaime, fora da família das etapas */
   --andaime: #f5c518;
+  --chart-grid: rgba(196, 214, 255, 0.08);
 
   --font-display: 'Barlow Condensed', 'Barlow', system-ui, sans-serif;
   --font-body: 'Barlow', system-ui, -apple-system, sans-serif;
@@ -49,8 +62,22 @@
   --r-md: 12px;
   --r-lg: 18px;
   --r-xl: 26px;
+  --r-full: 999px;
 
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --dur-fast: 120ms;
+  --dur-med: 220ms;
+  --dur-slow: 420ms;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 8px 24px -8px rgba(0, 0, 0, 0.55);
+  --shadow-lg: 0 24px 64px -16px rgba(0, 0, 0, 0.65);
+
+  --shell-sidebar-w: 244px;
+  --shell-topbar-h: 64px;
   --campo-nav-h: 74px;
   --mobile-nav-h: var(--campo-nav-h);
-  --chart-grid: rgba(196, 214, 255, 0.08);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
 }

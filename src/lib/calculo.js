@@ -563,7 +563,16 @@ export function observacoesSugeridas(rdo) {
 // medição. Os fornos que vieram da planilha entram aprovados, numerados na
 // ordem em que os blocos fecharam e, dentro do bloco, pela ordem dos fornos.
 // ---------------------------------------------------------------------------
+// o resultado vale para o cálculo inteiro (que muda a cada lançamento ou
+// edição) e é pedido muitas vezes por tela: calcula uma vez só por versão
+const checklistsPorCalc = new WeakMap();
 export function checklists(calc) {
+  let mapa = checklistsPorCalc.get(calc);
+  if (!mapa) checklistsPorCalc.set(calc, (mapa = montarChecklists(calc)));
+  return mapa;
+}
+
+function montarChecklists(calc) {
   const bat = contratoAtivo().bateria;
   const salvos = calc.estado.checklists || {};
   const concluidos = FORNOS.filter((f) => f.bateria === bat && calc.fornos[f.id].concluidoEm);

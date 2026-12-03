@@ -14,6 +14,18 @@ import { abrirFolha, cel } from './components/base.js';
 import { ic } from './lib/icones.js';
 import { instalado, instalarApp } from './components/instalar.js';
 
+// Depois de uma publicação nova, uma aba aberta há tempo ainda roda a versão
+// antiga e pode pedir uma parte do app que não existe mais (PDF, planilhas,
+// painel): recarrega uma vez para pegar a versão nova em vez de travar.
+window.addEventListener('vite:preloadError', (ev) => {
+  let ultima = 0;
+  try { ultima = Number(sessionStorage.getItem('prim:recarregou')) || 0; } catch { /* sem armazenamento */ }
+  if (Date.now() - ultima < 30000) return; // acabou de recarregar: deixa o erro aparecer
+  ev.preventDefault();
+  try { sessionStorage.setItem('prim:recarregou', String(Date.now())); } catch { /* sem armazenamento */ }
+  location.reload();
+});
+
 const app = document.getElementById('app');
 let desmontar = null;
 let visao = null; // planejador/admin podem abrir o app do líder e voltar
@@ -57,7 +69,7 @@ function abrirApp(perfil) {
         trocarVisao: PAPEIS[perfil.papel]?.gestao ? (v) => { visao = v; location.hash = ''; abrirApp(perfil); } : null
       });
     });
-  });
+  }, () => toast('Não deu para abrir o app agora. Confira a internet e recarregue a página.', 'error', 10000));
 }
 
 // ---------------------------------------------------------------------------

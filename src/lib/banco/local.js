@@ -43,7 +43,10 @@ let estado = ler();
 function gravar(mudar) {
   estado = { ...estado, ...mudar(estado), versao: estado.versao + 1 };
   try {
-    const { online, pendentes, ...guardar } = estado;
+    // online e pendentes são do momento: não vão para o aparelho
+    const guardar = { ...estado };
+    delete guardar.online;
+    delete guardar.pendentes;
     localStorage.setItem(CHAVE, JSON.stringify(guardar));
   } catch {
     /* sem armazenamento: vale enquanto a aba estiver aberta */
