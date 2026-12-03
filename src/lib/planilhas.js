@@ -8,10 +8,12 @@
 //   - Resumo da medição (espelho): uma aba nova para o BM, com a relação dos
 //     fornos, o número do checklist e o status.
 //   - RDO (PLAN-RFX-002): uma aba nova por dia, cópia da última.
+//   - Checklist de entrega (FOR.CEVP.001): uma aba nova por forno aprovado,
+//     com as fotos dentro das células, e a linha dele na aba "Controle ".
 // Funciona no navegador e no Node (testes), sem DOM.
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
-import { PRIMARIAS, FORNOS, primariaPorId, contratoAtivo, localMedicao, MATERIAIS, EFETIVO_MODELO } from '../data/obra.js';
-import { INDICE_ETAPA as IDX, relacaoDoBm, rdoDoDia, observacoesSugeridas } from './calculo.js';
+import { PRIMARIAS, FORNOS, primariaPorId, contratoAtivo, localMedicao, MATERIAIS, EFETIVO_MODELO, SLOTS_FOTO } from '../data/obra.js';
+import { INDICE_ETAPA as IDX, relacaoDoBm, rdoDoDia, observacoesSugeridas, dadosChecklist } from './calculo.js';
 import { iso, hoje, inicioDaSemana, somarDias, periodoBm, referenciaBm, completa } from './datas.js';
 
 // ---------------------------------------------------------------------------
@@ -42,9 +44,15 @@ export function abrirPacote(bytes) {
       delete arquivos[p];
       textos.delete(p);
     },
+    gravarBytes(p, bytes) {
+      arquivos[p] = bytes;
+      textos.delete(p);
+    },
     salvar() {
       const saida = {};
-      for (const p of Object.keys(arquivos)) saida[p] = textos.has(p) ? strToU8(textos.get(p)) : arquivos[p];
+      // fotos e imagens já são comprimidas: vão guardadas como estão, sem
+      // gastar tempo tentando compactar de novo (as planilhas com fotos são grandes)
+      for (const p of Object.keys(arquivos)) saida[p] = textos.has(p) ? strToU8(textos.get(p)) : /\.(jpe?g|png|gif)$/i.test(p) ? [arquivos[p], { level: 0 }] : arquivos[p];
       return zipSync(saida, { level: 6 });
     }
   };
@@ -182,6 +190,23 @@ export class Aba {
     l.celulas.set(col, { atributos: xml.slice(2, xml.indexOf('>')).replace(/\/$/, ''), interno: xml.endsWith('/>') ? null : xml.slice(xml.indexOf('>') + 1, -4), xml });
     l.mudou = true;
     return true;
+  }
+
+  /** Imagem dentro da célula (vm: posição em valueMetadata, contando de 1). */
+  definirImagem(ref, vm) {
+    const { col, r } = separar(ref);
+    const l = this.linha(r) || this.criarLinha(r);
+    const atual = l.celulas.get(col);
+    const s = atual ? attr(` ${atual.atributos}`, 's') : null;
+    const atributos = `r="${colLetra(col)}${r}"${s != null ? ` s="${s}"` : ''} t="e" vm="${vm}"`;
+    l.celulas.set(col, { atributos, interno: '<v>#VALUE!</v>', xml: `<c ${atributos}><v>#VALUE!</v></c>` });
+    l.mudou = true;
+  }
+
+  /** Colunas com célula na linha, em ordem. */
+  colunas(r) {
+    const l = this.linha(r);
+    return l ? [...l.celulas.keys()].sort((a, b) => a - b) : [];
   }
 
   /** Estilo (índice s) da célula, ou null. */
@@ -782,4 +807,317 @@ export function lerBaseDaGestaoVisual(bytes, { epoch = '2025-09-01' } = {}) {
   }
   if (porId.size < PRIMARIAS.length / 2) throw new Error('A aba "Banco de Dados" não tem as primárias esperadas.');
   return { epoch, valores: 5, baterias, ate: ultima, faltando };
+}
+
+// ---------------------------------------------------------------------------
+// Checklist de entrega (FOR.CEVP.001): uma aba por forno ("B6-F17"), cópia da
+// última aba de forno (ou da "Modelo"), logo depois dela. Recebe o número, o
+// local, as datas, o período, a situação dos itens e as 8 fotos, que ficam
+// dentro das células (como o Excel faz em "Colocar na Célula"). A tabela de
+// material fica como está na aba copiada. Na aba "Controle " o número ganha
+// a linha dele. Aba de forno que já existe não é tocada.
+// ---------------------------------------------------------------------------
+const RE_ABA_FORNO = /^\s*([A-Z])\s*(\d+)\s*-\s*F\s*0*(\d{1,2})\s*$/i;
+
+function abasDeForno(pacote) {
+  return abasDoLivro(pacote)
+    .map((a, i) => {
+      const m = RE_ABA_FORNO.exec(a.nome);
+      return m ? { ...a, i, bloco: `${m[1].toUpperCase()}${m[2]}`, forno: Number(m[3]) } : null;
+    })
+    .filter(Boolean);
+}
+
+/** Primeira célula cujo texto passa no teste, entre as linhas de e ate. */
+function acharTexto(aba, teste, { de = 1, ate = 400 } = {}) {
+  for (const r of aba.linhas()) {
+    if (r < de || r > ate) continue;
+    for (const col of aba.colunas(r)) {
+      const v = aba.valor(`${colLetra(col)}${r}`);
+      if (typeof v === 'string' && teste(normal(v))) return { r, col };
+    }
+  }
+  return null;
+}
+
+const ehRotuloNumero = (t) => /^n\s?[º°o]\.?:?$/.test(t);
+
+/** Célula do valor de um rótulo do formulário: a primeira preenchida à direita dele. */
+function campoDoRotulo(aba, rotulo, padrao, ate = 20) {
+  const teste = typeof rotulo === 'function' ? rotulo : (t) => t.replace(/:$/, '').trim() === rotulo;
+  const pos = acharTexto(aba, teste, { ate });
+  if (!pos) return padrao;
+  const col = aba.colunas(pos.r).find((c) => c > pos.col && aba.valor(`${colLetra(c)}${pos.r}`) !== null);
+  return col ? `${colLetra(col)}${pos.r}` : padrao;
+}
+
+const numeroDaAba = (aba) => {
+  const v = aba.valor(campoDoRotulo(aba, ehRotuloNumero, 'X7', 10));
+  const n = Number(String(v ?? '').trim());
+  return Number.isInteger(n) && n > 0 ? n : null;
+};
+
+const RE_ABA_CONTROLE = /^controle/;
+
+/** Último número de checklist que a planilha já tem (abas de forno e aba Controle). */
+export function lerChecklistPlanilha(bytes) {
+  const pacote = abrirPacote(bytes);
+  const strings = stringsDe(pacote);
+  const fornos = abasDeForno(pacote);
+  const controle = abasDoLivro(pacote).find((a) => RE_ABA_CONTROLE.test(normal(a.nome)));
+  if (!fornos.length && !controle && !abasDoLivro(pacote).some((a) => /modelo/.test(normal(a.nome)))) {
+    throw new Error('Não achei as abas do checklist (Modelo, Controle ou abas como "B6-F17"). Confira se é a planilha FOR.CEVP.001.');
+  }
+  let numero = 0;
+  for (const a of fornos) numero = Math.max(numero, numeroDaAba(new Aba(pacote.ler(a.caminho), strings)) || 0);
+  if (controle) {
+    const aba = new Aba(pacote.ler(controle.caminho), strings);
+    const cab = acharTexto(aba, ehRotuloNumero, { ate: 40 });
+    if (cab) {
+      for (const r of aba.linhas()) {
+        if (r <= cab.r) continue;
+        const n = Number(aba.valor(`${colLetra(cab.col)}${r}`));
+        if (Number.isInteger(n) && n > numero) numero = n;
+      }
+    }
+  }
+  return { numero, abas: fornos.length };
+}
+
+// Imagens dentro de células: cada foto é um arquivo em xl/media, ligado por
+// richData (richValueRel → rdrichvalue) e metadata.xml (futureMetadata →
+// valueMetadata). A célula aponta para a posição em valueMetadata (vm).
+const NS_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const URI_RVB = '{3e2802c4-a4d2-4d8b-9148-e3be6c30e623}';
+const PARTES_RICH = {
+  'xl/metadata.xml': ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml', `${NS_REL}/sheetMetadata`, 'metadata.xml'],
+  'xl/richData/richValueRel.xml': ['application/vnd.ms-excel.richvaluerel+xml', 'http://schemas.microsoft.com/office/2022/10/relationships/richValueRel', 'richData/richValueRel.xml'],
+  'xl/richData/rdrichvalue.xml': ['application/vnd.ms-excel.rdrichvalue+xml', 'http://schemas.microsoft.com/office/2017/06/relationships/rdRichValue', 'richData/rdrichvalue.xml'],
+  'xl/richData/rdrichvaluestructure.xml': ['application/vnd.ms-excel.rdrichvaluestructure+xml', 'http://schemas.microsoft.com/office/2017/06/relationships/rdRichValueStructure', 'richData/rdrichvaluestructure.xml'],
+  'xl/richData/rdRichValueTypes.xml': ['application/vnd.ms-excel.rdrichvaluetypes+xml', 'http://schemas.microsoft.com/office/2017/06/relationships/rdRichValueTypes', 'richData/rdRichValueTypes.xml']
+};
+const XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+const NOVAS_PARTES_RICH = {
+  'xl/metadata.xml': `${XML_DECL}<metadata xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:xlrd="http://schemas.microsoft.com/office/spreadsheetml/2017/richdata"><metadataTypes count="1"><metadataType name="XLRICHVALUE" minSupportedVersion="120000" copy="1" pasteAll="1" pasteValues="1" merge="1" splitFirst="1" rowColShift="1" clearFormats="1" clearComments="1" assign="1" coerce="1"/></metadataTypes><futureMetadata name="XLRICHVALUE" count="0"></futureMetadata><valueMetadata count="0"></valueMetadata></metadata>`,
+  'xl/richData/richValueRel.xml': `${XML_DECL}<richValueRels xmlns="http://schemas.microsoft.com/office/spreadsheetml/2022/richvaluerel" xmlns:r="${NS_REL}"></richValueRels>`,
+  'xl/richData/rdrichvalue.xml': `${XML_DECL}<rvData xmlns="http://schemas.microsoft.com/office/spreadsheetml/2017/richdata" count="0"></rvData>`,
+  'xl/richData/rdrichvaluestructure.xml': `${XML_DECL}<rvStructures xmlns="http://schemas.microsoft.com/office/spreadsheetml/2017/richdata" count="0"></rvStructures>`,
+  'xl/richData/rdRichValueTypes.xml': `${XML_DECL}<rvTypesInfo xmlns="http://schemas.microsoft.com/office/spreadsheetml/2017/richdata2" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="x" xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><global><keyFlags><key name="_Self"><flag name="ExcludeFromFile" value="1"/><flag name="ExcludeFromCalcComparison" value="1"/></key><key name="_DisplayString"><flag name="ExcludeFromCalcComparison" value="1"/></key><key name="_Flags"><flag name="ExcludeFromCalcComparison" value="1"/></key><key name="_Format"><flag name="ExcludeFromCalcComparison" value="1"/></key><key name="_SubLabel"><flag name="ExcludeFromCalcComparison" value="1"/></key><key name="_Attribution"><flag name="ExcludeFromCalcComparison" value="1"/></key><key name="_Icon"><flag name="ExcludeFromCalcComparison" value="1"/></key><key name="_Display"><flag name="ExcludeFromCalcComparison" value="1"/></key><key name="_CanonicalPropertyNames"><flag name="ExcludeFromCalcComparison" value="1"/></key><key name="_ClassificationId"><flag name="ExcludeFromCalcComparison" value="1"/></key></keyFlags></global></rvTypesInfo>`
+};
+const RELS_RICH = 'xl/richData/_rels/richValueRel.xml.rels';
+
+/**
+ * Prepara o livro para receber imagens dentro de células. Devolve false se
+ * o livro tem só parte do que precisa (aí as fotos ficam de fora).
+ */
+function prepararImagensNaCelula(pacote) {
+  const partes = Object.keys(PARTES_RICH);
+  const tem = partes.filter((p) => pacote.existe(p));
+  if (tem.length && tem.length < partes.length) return false;
+  if (pacote.existe('xl/metadata.xml') && !/<futureMetadata\b[^>]*name="XLRICHVALUE"[\s\S]*?<\/futureMetadata>/.test(pacote.ler('xl/metadata.xml'))) return false;
+  if (pacote.existe('xl/metadata.xml') && !/<valueMetadata\b/.test(pacote.ler('xl/metadata.xml'))) return false;
+  if (!tem.length) {
+    let ct = pacote.ler('[Content_Types].xml');
+    let rels = pacote.ler('xl/_rels/workbook.xml.rels');
+    for (const p of partes) {
+      const [tipo, rel, alvo] = PARTES_RICH[p];
+      pacote.gravar(p, NOVAS_PARTES_RICH[p]);
+      ct = ct.replace('</Types>', `<Override PartName="/${p}" ContentType="${tipo}"/></Types>`);
+      let id = 1;
+      while (rels.includes(`Id="rId${id}"`)) id++;
+      rels = rels.replace('</Relationships>', `<Relationship Id="rId${id}" Type="${rel}" Target="${alvo}"/></Relationships>`);
+    }
+    pacote.gravar('[Content_Types].xml', ct);
+    pacote.gravar('xl/_rels/workbook.xml.rels', rels);
+  }
+  if (!pacote.existe(RELS_RICH)) pacote.gravar(RELS_RICH, `${XML_DECL}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>`);
+  // a estrutura "_localImage" (imagem do próprio arquivo)
+  const est = pacote.ler('xl/richData/rdrichvaluestructure.xml');
+  const estruturas = [...est.matchAll(/<s\b[^>]*>[\s\S]*?<\/s>/g)].map((m) => m[0]);
+  let s = estruturas.findIndex((x) => /t="_localImage"/.test(x) && /n="_rvRel:LocalImageIdentifier"/.test(x) && /n="CalcOrigin"/.test(x) && (x.match(/<k\b/g) || []).length === 2);
+  if (s < 0) {
+    s = estruturas.length;
+    pacote.gravar('xl/richData/rdrichvaluestructure.xml', contar(est.replace('</rvStructures>', '<s t="_localImage"><k n="_rvRel:LocalImageIdentifier" t="i"/><k n="CalcOrigin" t="i"/></s></rvStructures>'), 'rvStructures', estruturas.length + 1));
+  }
+  const ordemChaves = /n="_rvRel:LocalImageIdentifier"[\s\S]*n="CalcOrigin"/.test(estruturas[s] || '<k n="_rvRel:LocalImageIdentifier"/><k n="CalcOrigin"/>');
+  const meta = pacote.ler('xl/metadata.xml');
+  const tipos = [...meta.matchAll(/<metadataType\b[^>]*>/g)].map((m) => attr(m[0], 'name'));
+  let ct = pacote.ler('[Content_Types].xml');
+  for (const [ext, tipo] of [['jpeg', 'image/jpeg'], ['png', 'image/png']]) {
+    if (!new RegExp(`<Default Extension="${ext}"`, 'i').test(ct)) ct = ct.replace('<Default ', `<Default Extension="${ext}" ContentType="${tipo}"/><Default `);
+  }
+  pacote.gravar('[Content_Types].xml', ct);
+  return { estrutura: s, ordemChaves, tipo: tipos.indexOf('XLRICHVALUE') + 1 };
+}
+
+/** Troca o atributo count da tag raiz indicada. */
+function contar(xml, tag, n) {
+  return xml.replace(new RegExp(`<${tag}\\b([^>]*?)\\scount="\\d+"`), `<${tag}$1 count="${n}"`);
+}
+
+/** Acrescenta uma imagem ao livro e devolve o vm para a célula. */
+function imagemNaCelula(pacote, rich, bytes) {
+  const png = bytes[0] === 0x89 && bytes[1] === 0x50;
+  const ext = png ? 'png' : 'jpeg';
+  const usados = new Set(Object.keys(pacote.arquivos).map((p) => /^xl\/media\/image(\d+)\./.exec(p)?.[1]).filter(Boolean).map(Number));
+  let n = 1;
+  while (usados.has(n)) n++;
+  pacote.gravarBytes(`xl/media/image${n}.${ext}`, bytes);
+  // vínculo da imagem
+  let rels = pacote.ler(RELS_RICH);
+  let id = 1;
+  while (rels.includes(`Id="rId${id}"`)) id++;
+  pacote.gravar(RELS_RICH, rels.replace('</Relationships>', `<Relationship Id="rId${id}" Type="${NS_REL}/image" Target="../media/image${n}.${ext}"/></Relationships>`));
+  const rvRel = pacote.ler('xl/richData/richValueRel.xml');
+  const posRel = (rvRel.match(/<rel\b/g) || []).length;
+  pacote.gravar('xl/richData/richValueRel.xml', rvRel.replace('</richValueRels>', `<rel r:id="rId${id}"/></richValueRels>`));
+  // valor rico: [posição do vínculo, origem 5 = imagem posta na célula]
+  const rv = pacote.ler('xl/richData/rdrichvalue.xml');
+  const posRv = (rv.match(/<rv\b/g) || []).length;
+  const valores = rich.ordemChaves ? `<v>${posRel}</v><v>5</v>` : `<v>5</v><v>${posRel}</v>`;
+  pacote.gravar('xl/richData/rdrichvalue.xml', contar(rv.replace('</rvData>', `<rv s="${rich.estrutura}">${valores}</rv></rvData>`), 'rvData', posRv + 1));
+  // metadados: futureMetadata aponta o valor rico; valueMetadata aponta o futureMetadata
+  let meta = pacote.ler('xl/metadata.xml');
+  let posFut = 0;
+  meta = meta.replace(/(<futureMetadata\b[^>]*name="XLRICHVALUE"[^>]*>)([\s\S]*?)(<\/futureMetadata>)/, (_, abre, corpo, fecha) => {
+    posFut = (corpo.match(/<bk\b/g) || []).length;
+    const novo = `<bk><extLst><ext uri="${URI_RVB}"><xlrd:rvb i="${posRv}"/></ext></extLst></bk>`;
+    return `${abre.replace(/\scount="\d+"/, ` count="${posFut + 1}"`)}${corpo}${novo}${fecha}`;
+  });
+  let vm = 0;
+  meta = meta.replace(/(<valueMetadata\b[^>]*?)(\/>|>([\s\S]*?)<\/valueMetadata>)/, (_, abre, resto, corpo = '') => {
+    vm = (corpo.match(/<bk\b/g) || []).length + 1;
+    return `${abre.replace(/\scount="\d+"/, ` count="${vm}"`)}>${corpo}<bk><rc t="${rich.tipo}" v="${posFut}"/></bk></valueMetadata>`;
+  });
+  if (!/xmlns:xlrd=/.test(meta)) meta = meta.replace('<metadata ', '<metadata xmlns:xlrd="http://schemas.microsoft.com/office/spreadsheetml/2017/richdata" ');
+  pacote.gravar('xl/metadata.xml', meta);
+  return vm;
+}
+
+const nomeAbaForno = (d) => `${d.bloco}-F${String(d.forno).padStart(2, '0')}`;
+
+function preencherAbaChecklist(aba, d, { vmPorSlot, primeiroNome }) {
+  const def = (ref, v) => ref && !aba.temFormula(ref) && aba.definir(ref, v);
+  const campo = (rotulo, padrao) => campoDoRotulo(aba, rotulo, padrao);
+  def(campoDoRotulo(aba, ehRotuloNumero, 'X7', 10), d.numero);
+  def(campo('bateria', 'L14'), d.bateria);
+  def(campo('bloco', 'Q14'), d.bloco);
+  const refForno = campo('forno', 'V14');
+  // a equipe escreve o forno como número (17) ou texto ("01"): segue a aba copiada
+  def(refForno, typeof aba.valor(refForno) === 'string' ? String(d.forno).padStart(2, '0') : d.forno);
+  def(campo('lado', 'Z14'), d.lado);
+  if (d.inicio) def(campo('inicio', 'I16'), { data: d.inicio });
+  if (d.termino) def(campo('termino', 'O16'), { data: d.termino });
+  def(campo('periodo de medicao', 'V16'), d.periodo);
+  // situação de cada item: coluna do título "SITUAÇÃO", item pelo número na coluna B
+  const cab = acharTexto(aba, (t) => t === 'situacao', { ate: 40 });
+  const colSit = cab ? colLetra(cab.col) : 'X';
+  for (const r of aba.linhas()) {
+    if (r <= (cab?.r || 18) || r > 60) continue;
+    const v = aba.valor(`B${r}`);
+    const item = typeof v === 'number' ? String(v) : String(v ?? '').trim();
+    if (d.itens[item]) def(`${colSit}${r}`, d.itens[item]);
+  }
+  // fotos: a célula logo abaixo do título de cada uma
+  let fotos = 0;
+  for (const s of SLOTS_FOTO) {
+    const pos = acharTexto(aba, (t) => t === normal(s.titulo), { de: 55, ate: 110 });
+    if (!pos) continue;
+    const ref = `${colLetra(pos.col)}${pos.r + 1}`;
+    if (vmPorSlot[s.id]) {
+      aba.definirImagem(ref, vmPorSlot[s.id]);
+      fotos++;
+    } else def(ref, null);
+  }
+  return fotos;
+}
+
+/** Linha do número na aba "Controle " (a linha do nº N é a 14 + N, como a equipe faz). */
+function preencherControle(aba, d, primeiroNome) {
+  const cab = acharTexto(aba, ehRotuloNumero, { ate: 40 });
+  if (!cab) return null;
+  const col = {};
+  for (const c of aba.colunas(cab.r)) {
+    const t = normal(aba.valor(`${colLetra(c)}${cab.r}`));
+    if (t) col[ehRotuloNumero(t) ? 'nº' : t] = colLetra(c);
+  }
+  const colN = colLetra(cab.col);
+  const preenchidas = aba.linhas().filter((r) => r > cab.r && aba.valor(`${colN}${r}`) !== null);
+  let linha = preenchidas.find((r) => Number(aba.valor(`${colN}${r}`)) === d.numero);
+  if (!linha) {
+    const sugerida = cab.r + d.numero;
+    const livre = (r) => aba.valor(`${colN}${r}`) === null && aba.estilo(`${colN}${r}`) !== null;
+    if (livre(sugerida)) linha = sugerida;
+    else linha = aba.linhas().find((r) => r > Math.max(cab.r, ...preenchidas) && livre(r));
+  }
+  if (!linha) return null;
+  const ultima = preenchidas.filter((r) => r !== linha).pop();
+  const def = (titulo, v) => col[titulo] && !aba.temFormula(`${col[titulo]}${linha}`) && aba.definir(`${col[titulo]}${linha}`, v);
+  def('nº', d.numero);
+  def('bateria', d.bateria);
+  def('bloco', d.bloco);
+  def('forno', d.forno);
+  def('lado', (ultima && col.lado && aba.valor(`${col.lado}${ultima}`)) || d.lado);
+  if (d.inicio) def('inicio', { data: d.inicio });
+  if (d.termino) def('termino', { data: d.termino });
+  def('medicao', d.periodo);
+  def('status da elaboracao do check list', 'CONCLUÍDO');
+  if (primeiroNome) def('responsavel pela elaboracao', primeiroNome);
+  return linha;
+}
+
+/**
+ * Grava os checklists aprovados. lista: [{ fid, fotos: { [slot]: Uint8Array } }].
+ * Devolve { bytes, resumo: { gravadas, jaExistiam, conflitos, semFotos } }.
+ */
+export function gravarChecklists(bytes, calc, lista = []) {
+  const pacote = abrirPacote(bytes);
+  const strings = stringsDe(pacote);
+  const todas = abasDoLivro(pacote);
+  const modelo = todas.find((a) => /modelo/.test(normal(a.nome)));
+  if (!abasDeForno(pacote).length && !modelo) throw new Error('Não achei a aba Modelo nem abas de forno (como "B6-F17"). Confira se é a planilha FOR.CEVP.001.');
+  const resumo = { gravadas: [], jaExistiam: [], conflitos: [], semFotos: false };
+  const itens = lista.map((c) => ({ ...c, d: dadosChecklist(calc, c.fid) })).filter((c) => c.d.numero).sort((a, b) => a.d.numero - b.d.numero);
+  let rich = null;
+  let ultimaGravada = null;
+  for (const { fid, fotos = {}, d } of itens) {
+    const fornos = abasDeForno(pacote);
+    const nome = nomeAbaForno(d);
+    const existente = fornos.find((a) => a.bloco === d.bloco && a.forno === d.forno);
+    if (existente) {
+      resumo.jaExistiam.push({ fid, numero: d.numero, aba: existente.nome });
+      continue;
+    }
+    const outro = fornos.find((a) => numeroDaAba(new Aba(pacote.ler(a.caminho), strings)) === d.numero);
+    if (outro) {
+      resumo.conflitos.push({ fid, numero: d.numero, aba: nome, motivo: `o nº ${d.numero} já está na aba ${outro.nome}` });
+      continue;
+    }
+    const slots = Object.keys(fotos).filter((k) => fotos[k]?.length);
+    if (slots.length && rich === null) rich = prepararImagensNaCelula(pacote);
+    if (slots.length && !rich) resumo.semFotos = true;
+    const vmPorSlot = {};
+    if (rich) for (const k of slots) vmPorSlot[k] = imagemNaCelula(pacote, rich, fotos[k]);
+    const origem = fornos[fornos.length - 1] || modelo;
+    const alvo = clonarAba(pacote, origem, nome, { logoDepois: true });
+    const aba = new Aba(pacote.ler(alvo.caminho), strings);
+    // a aba nova abre do começo, não onde a copiada estava rolada
+    aba.ajustarCabecalho((x) => x.replace(/(<sheetView\b[^>]*?)\stopLeftCell="[^"]*"/, '$1'));
+    const primeiroNome = String(d.checklist?.aprovadoPor || '').trim().split(/\s+/)[0]?.toUpperCase() || '';
+    const nFotos = preencherAbaChecklist(aba, d, { vmPorSlot, primeiroNome });
+    pacote.gravar(alvo.caminho, aba.toString());
+    const controle = abasDoLivro(pacote).find((a) => RE_ABA_CONTROLE.test(normal(a.nome)));
+    let linhaControle = null;
+    if (controle) {
+      const abaC = new Aba(pacote.ler(controle.caminho), strings);
+      linhaControle = preencherControle(abaC, d, primeiroNome);
+      pacote.gravar(controle.caminho, abaC.toString());
+    }
+    resumo.gravadas.push({ fid, numero: d.numero, aba: nome, fotos: nFotos, linhaControle });
+    ultimaGravada = nome;
+  }
+  if (!ultimaGravada) return { bytes: null, resumo };
+  selecionarAba(pacote, ultimaGravada);
+  marcarParaRecalcular(pacote);
+  return { bytes: pacote.salvar(), resumo };
 }

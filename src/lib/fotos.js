@@ -60,3 +60,39 @@ function carimbar(ctx, w, h, texto) {
   ctx.textBaseline = 'middle';
   ctx.fillText(texto, pad, h - (tam + pad * 2) / 2);
 }
+
+/** Bytes de uma imagem em data URL ("data:image/jpeg;base64,..."). */
+export function bytesDoDataUrl(url) {
+  const bin = atob(String(url).slice(String(url).indexOf(',') + 1));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+/**
+ * Foto do checklist pronta para a planilha de checklist: JPEG com o lado
+ * maior até 1200 px (do tamanho das fotos que a equipe já cola lá), para cada
+ * aba de forno, com 8 fotos, não deixar o arquivo mais pesado que precisa.
+ * A legenda já está gravada na imagem.
+ */
+export async function fotoParaPlanilha(dataUrl, { maxLado = 1200, qualidade = 0.72 } = {}) {
+  const original = bytesDoDataUrl(dataUrl);
+  try {
+    const tipo = /^data:([^;,]+)/.exec(dataUrl)?.[1] || 'image/jpeg';
+    const img = await carregar(new Blob([original], { type: tipo }));
+    const larg = img.width || img.naturalWidth;
+    const alt = img.height || img.naturalHeight;
+    const esc = Math.min(1, maxLado / Math.max(larg, alt));
+    const tela = document.createElement('canvas');
+    tela.width = Math.round(larg * esc);
+    tela.height = Math.round(alt * esc);
+    tela.getContext('2d').drawImage(img, 0, 0, tela.width, tela.height);
+    img.close?.();
+    const blob = await new Promise((ok) => tela.toBlob(ok, 'image/jpeg', qualidade));
+    if (!blob) return original;
+    const menor = new Uint8Array(await blob.arrayBuffer());
+    return menor.length < original.length ? menor : original;
+  } catch {
+    return original;
+  }
+}

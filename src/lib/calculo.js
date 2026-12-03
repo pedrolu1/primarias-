@@ -586,7 +586,9 @@ export function checklists(calc) {
   return mapa;
 }
 
-export const proximoNumeroChecklist = (calc) => Math.max(0, ...Object.values(checklists(calc)).map((c) => c.numero || 0)) + 1;
+// o último número da planilha de checklist (lido da pasta) também conta: a
+// equipe pode ter numerado à mão antes do app
+export const proximoNumeroChecklist = (calc) => Math.max(0, Number(calc.estado.config?.checklistPlanilha?.numero) || 0, ...Object.values(checklists(calc)).map((c) => c.numero || 0)) + 1;
 
 const MES_BM = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
 /** Período de medição como no formulário: "2026_11 (OUT-NOV)". */

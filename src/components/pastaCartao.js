@@ -13,7 +13,7 @@ function linhaArquivo(tipo, e) {
   let situacao;
   let classe = '';
   if (!a) {
-    situacao = t.auto ? `Não encontrada em "${e.pasta?.name || 'pasta'}" nem nas subpastas. O nome do arquivo precisa ter "${{ gestao: 'Gestão Visual', curva: 'Curva S', rdo: 'PLAN-RFX-002 ou RDO', resumo: 'Resumo' }[tipo]}".` : 'Opcional: grava pela página Documentos.';
+    situacao = t.auto ? `Não encontrada em "${e.pasta?.name || 'pasta'}" nem nas subpastas. O nome do arquivo precisa ter "${{ gestao: 'Gestão Visual', curva: 'Curva S', rdo: 'PLAN-RFX-002 ou RDO', checklist: 'FOR.CEVP.001 ou Check List', resumo: 'Resumo' }[tipo]}".` : 'Opcional: grava pela página Documentos.';
     classe = t.auto ? 'alerta' : '';
   } else if (r.erro) {
     situacao = r.erro;

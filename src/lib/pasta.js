@@ -3,7 +3,8 @@
 // as planilhas: o que mudou nelas vem para o app e o que mudou no app vai
 // para elas (no máximo a cada 10 minutos por arquivo, ou na hora pelo botão).
 import { lerValor, guardarValor } from './modelos.js';
-import { salvarBase, salvarConfig } from './banco.js';
+import { salvarBase, salvarConfig, lerFotos } from './banco.js';
+import { fotoParaPlanilha } from './fotos.js';
 import { TIPOS_PASTA } from './tiposPasta.js';
 
 // a leitura das planilhas (e o fflate) só carrega quando a pasta é usada
@@ -136,7 +137,7 @@ export async function sincronizar({ forcar = false } = {}) {
   avisar();
   try {
     const { sincronizarPasta } = await sincronia();
-    const r = await sincronizarPasta(estado.pasta, obterCalc, { salvarBase, salvarConfig }, meta, { forcar });
+    const r = await sincronizarPasta(estado.pasta, obterCalc, acoes, meta, { forcar });
     meta = r.meta;
     await guardarValor(CHAVE_META, meta);
     estado.achados = r.achados;
@@ -177,18 +178,34 @@ export function arquivoNaPasta(tipo) {
   return estado.permissao === 'granted' ? estado.achados[tipo] || null : null;
 }
 
+/** Fotos de um forno, já no tamanho da planilha de checklist. */
+async function fotosDoChecklist(fid) {
+  const fotos = await lerFotos(fid);
+  const saida = {};
+  for (const [slot, f] of Object.entries(fotos || {})) if (f?.imagem) saida[slot] = await fotoParaPlanilha(f.imagem);
+  return saida;
+}
+
+/** O que a sincronização usa do banco. */
+const acoes = { salvarBase, salvarConfig, fotosDoChecklist };
+
 /** Grava um tipo na pasta agora (botões da tela). Devolve o resultado ou lança erro com o motivo. */
 export async function gravarNaPasta(tipo, calc, opcoes = {}) {
   if (estado.permissao !== 'granted') throw new Error('Reconecte a pasta primarias antes.');
   // relê a pasta para pegar o arquivo atual (e ver se está aberto no Excel)
-  const { acharPlanilhas, gravarTipo, registrarRdosDoApp } = await sincronia();
+  const { acharPlanilhas, gravarTipo, registrarGravacao, opcoesDeGravacao } = await sincronia();
   estado.achados = await acharPlanilhas(estado.pasta);
   const arq = estado.achados[tipo];
   if (!arq) throw new Error(`Não achei a planilha ${TIPOS_PASTA[tipo].nome} na pasta.`);
+  if (tipo === 'checklist' && !opcoes.checklists) {
+    const o = await opcoesDeGravacao(tipo, calc, acoes);
+    if (!o) return { bytes: null, texto: '', arquivo: arq.nome };
+    opcoes = o;
+  }
   const r = await gravarTipo(arq, calc, opcoes);
+  await registrarGravacao(r, calc, acoes);
   if (r?.bytes) {
     meta[arq.caminho] = { ...(meta[arq.caminho] || {}), escrito: r.modificado, gravadoEm: Date.now() };
-    if (r.gravadas) await registrarRdosDoApp(calc, { salvarConfig }, r.gravadas);
     await guardarValor(CHAVE_META, meta);
     estado.relatorio = { ...estado.relatorio, [tipo]: { arquivo: arq.nome, caminho: arq.caminho, gravou: r.texto, quando: Date.now() } };
     avisar();
