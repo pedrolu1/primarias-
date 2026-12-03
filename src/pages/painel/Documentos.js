@@ -47,8 +47,10 @@ export function paginaDocumentos(ctx) {
   ]);
 
   const excel = (tipo, extra = null, opcoes = {}) => {
-    const m = MODELOS[tipo];
+    const m = MODELOS[tipo] || { nome: 'de checklist' };
     const naPasta = arquivoNaPasta(tipo);
+    // a planilha de checklist só é gravada pela pasta (as fotos vêm do banco)
+    if (!naPasta && !MODELOS[tipo]) return el('p', { class: 'fraco', style: { fontSize: '12.5px' } }, 'Com a pasta primarias conectada, cada checklist aprovado vira uma aba na planilha FOR.CEVP.001, com as fotos, e entra na aba Controle.');
     const modelo = modeloGuardado(tipo);
     const gerando = estaOcupado(`excel-${tipo}`);
     if (naPasta) {
@@ -124,7 +126,8 @@ export function paginaDocumentos(ctx) {
                   ])
                 : el('span')
             ])))
-          : el('div', { class: 'vazio-convite' }, [el('strong', {}, 'Nenhum forno fechado neste BM'), 'Quando a última massa 1200 de um forno for lançada, ele entra aqui.'])
+          : el('div', { class: 'vazio-convite' }, [el('strong', {}, 'Nenhum forno fechado neste BM'), 'Quando a última massa 1200 de um forno for lançada, ele entra aqui.']),
+        ctx.leitura ? null : excel('checklist')
       ]),
       cartao(ic.documento(22), `Espelho da medição · BM ${rotuloBm(bmEscolhido)}`, 'Relação dos fornos reparados no período, com o nº e o status do checklist (o resumo enviado à Ternium).', [
         el('div', { class: 'toolbar' }, [botaoPdf('PDF do espelho', () => imprimirEspelho(calc, bmEscolhido))]),

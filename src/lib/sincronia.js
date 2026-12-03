@@ -6,10 +6,12 @@
 //   - Curva S: o previsto vem dela; o realizado volta para ela.
 //   - RDO: o último número e o acumulado de materiais vêm dele; o RDO que o
 //     planejador fecha no painel vira a aba do dia, logo depois da última.
+//   - Checklist de entrega: o último número vem dele; o checklist que o
+//     planejador aprova vira a aba do forno (com as fotos) e a linha no Controle.
 // Antes de mudar um arquivo, o app guarda uma cópia do dia em _backup_app.
 import * as P from './planilhas.js';
 import { FORNOS, contratoAtivo } from '../data/obra.js';
-import { semanasDaPlanilha, rdoUltimo, rdoDoDia, observacoesSugeridas } from './calculo.js';
+import { semanasDaPlanilha, rdoUltimo, rdoDoDia, observacoesSugeridas, checklists } from './calculo.js';
 import { hoje, inicioDaSemana, somarDias } from './datas.js';
 import { TIPOS_PASTA } from './tiposPasta.js';
 
@@ -21,6 +23,8 @@ const ehPlanilha = (n) => /\.(xlsx|xlsm)$/i.test(n) && !n.startsWith('~$') && !n
 // pastas de cópias (a da equipe e a do app): têm planilhas com o mesmo nome e
 // a mesma data de modificação, e o app não pode ler nem gravar nelas
 const pastaDeCopias = (n) => n === PASTA_BACKUP || /backup|bkp|c[oó]pias?\b|^old$|antig|obsolet|lixeira/i.test(n);
+// "Planilha - Copia.xlsx", "Planilha (2).xlsx": cópia feita no Windows ao lado da original
+const nomeDeCopia = (n) => /(^|[\s_\-(])(c[oó]pia|copy)([\s_\-)\d.]|$)|\(\d+\)\.[a-z]+$/i.test(n);
 
 /**
  * Lista as planilhas e as travas do Excel (~$) até 5 pastas abaixo. Uma
@@ -47,9 +51,9 @@ export async function varrerPasta(dir, caminho = '', nivel = 0, saida = { arquiv
 }
 
 /**
- * Para cada tipo, o arquivo certo: o mais perto da pasta escolhida (as
- * planilhas de trabalho ficam na raiz; cópias costumam estar em subpastas)
- * e, no mesmo nível, o modificado por último. Arquivo que não abre (só na
+ * Para cada tipo, o arquivo certo: o que não é cópia ("- Copia"), o mais
+ * perto da pasta escolhida (as planilhas de trabalho ficam na raiz; cópias
+ * costumam estar em subpastas) e, no mesmo nível, o modificado por último. Arquivo que não abre (só na
  * nuvem do OneDrive, por exemplo) fica de fora, com o motivo.
  */
 export async function acharPlanilhas(dir) {
@@ -71,11 +75,12 @@ export async function acharPlanilhas(dir) {
       ilegiveis.push(a.caminho);
       continue;
     }
-    const item = { ...a, tipo, modificado: file.lastModified, tamanho: file.size, outros: [] };
+    const item = { ...a, tipo, modificado: file.lastModified, tamanho: file.size, outros: [], copia: nomeDeCopia(a.nome) };
     // o Excel cria "~$" + o nome (sem as 2 primeiras letras, se for comprido)
     item.aberto = travas.some((t) => t.dir === a.dir && (t.nome.slice(2) === a.nome || t.nome.slice(2) === a.nome.slice(2)));
     const atual = achados[tipo];
-    const melhor = !atual || item.nivel < atual.nivel || (item.nivel === atual.nivel && item.modificado > atual.modificado);
+    // a original ganha da cópia; depois, a mais perto da pasta; depois, a mais recente
+    const melhor = !atual || (item.copia !== atual.copia ? !item.copia : item.nivel < atual.nivel || (item.nivel === atual.nivel && item.modificado > atual.modificado));
     if (!atual) achados[tipo] = item;
     else if (melhor) {
       item.outros = [...atual.outros, atual.caminho];
@@ -109,6 +114,18 @@ export function rdosParaGravar(calc) {
   return dias;
 }
 
+/**
+ * Checklists aprovados no app que ainda não foram para a planilha. Os de
+ * fornos fechados antes do app ("aprovado antes do app") já estão nela.
+ */
+export function checklistsParaGravar(calc) {
+  const feitos = calc.estado.config?.checklistDoApp || {};
+  return Object.entries(checklists(calc))
+    .filter(([fid, ck]) => ck.status === 'aprovado' && ck.origem !== 'planilha' && ck.numero && feitos[fid]?.numero !== ck.numero)
+    .map(([fid, ck]) => ({ fid, numero: ck.numero }))
+    .sort((a, b) => a.numero - b.numero);
+}
+
 /** Marca do que o app tem para cada planilha: se mudar, a planilha precisa ser gravada. */
 export function assinatura(tipo, calc) {
   const e = calc.estado;
@@ -125,6 +142,8 @@ export function assinatura(tipo, calc) {
       .sort();
     const dias = rdosParaGravar(calc).map((r) => JSON.stringify([r.data, r.numero, r.status, r.colunas, r.materiais, r.salvo || null, observacoesSugeridas(r)]));
     texto = [...fechados, ...dias].join('|');
+  } else if (tipo === 'checklist') {
+    texto = checklistsParaGravar(calc).map((c) => `${c.fid}:${c.numero}`).join('|');
   }
   let h = 5381;
   for (let i = 0; i < texto.length; i++) h = ((h << 5) + h + texto.charCodeAt(i)) | 0;
@@ -154,6 +173,12 @@ async function importar(tipo, bytes, calc, acoes, arquivo) {
     await acoes.salvarConfig({ rdoUltimo: { numero: u.numero, data: u.data, materiais: u.materiais, arquivo, importadoEm: Date.now() } });
     return `último RDO da planilha: nº ${u.numero}`;
   }
+  if (tipo === 'checklist') {
+    const u = P.lerChecklistPlanilha(bytes);
+    if (calc.estado.config?.checklistPlanilha?.numero === u.numero) return null;
+    await acoes.salvarConfig({ checklistPlanilha: { numero: u.numero, arquivo, importadoEm: Date.now() } });
+    return `último checklist da planilha: nº ${u.numero}`;
+  }
   return null;
 }
 
@@ -172,6 +197,17 @@ export function preencher(tipo, bytes, calc, opcoes = {}) {
     const conflitos = r.resumo.conflitos.map((c) => `${c.data}: ${c.motivo}`);
     if (!r.resumo.gravadas.length) return conflitos.length ? { bytes: null, texto: '', conflitos } : null;
     return { bytes: r.bytes, texto: `RDO ${r.resumo.gravadas.map((g) => g.numero).join(', ')}`, conflitos, gravadas: r.resumo.gravadas };
+  }
+  if (tipo === 'checklist') {
+    const r = P.gravarChecklists(bytes, calc, opcoes.checklists || []);
+    const s = r.resumo;
+    const conflitos = s.conflitos.map((c) => `${c.aba}: ${c.motivo}`);
+    if (s.jaExistiam.length) conflitos.push(`${s.jaExistiam.map((c) => c.aba).join(', ')} já ${s.jaExistiam.length > 1 ? 'estavam' : 'estava'} na planilha (não mexi)`);
+    if (s.semFotos) conflitos.push('as fotos ficaram de fora: a planilha não aceita imagem dentro da célula');
+    // o que já está na planilha (gravado agora ou antes) não volta para a fila
+    const registrar = [...s.gravadas, ...s.jaExistiam];
+    if (!s.gravadas.length) return { bytes: null, texto: '', conflitos, registrar };
+    return { bytes: r.bytes, texto: s.gravadas.map((g) => `nº ${g.numero} (aba ${g.aba}, ${g.fotos} fotos)`).join(', '), conflitos, registrar };
   }
   if (tipo === 'resumo') {
     const r = P.gerarEspelho(bytes, calc, opcoes.bm);
@@ -232,6 +268,35 @@ export async function gravarTipo(arq, calc, opcoes = {}, agora = new Date()) {
   return r;
 }
 
+/**
+ * O que gravar de cada tipo: os dias do RDO e, no checklist, os aprovados com
+ * as fotos (acoes.fotosDoChecklist). null quando não há nada a gravar.
+ */
+export async function opcoesDeGravacao(tipo, calc, acoes = {}) {
+  if (tipo === 'rdo') return { datas: rdosParaGravar(calc).map((x) => x.data) };
+  if (tipo === 'checklist') {
+    const lista = checklistsParaGravar(calc);
+    if (!lista.length) return null;
+    const saida = [];
+    for (const c of lista) saida.push({ ...c, fotos: acoes.fotosDoChecklist ? await acoes.fotosDoChecklist(c.fid) : {} });
+    return { checklists: saida };
+  }
+  return {};
+}
+
+/** Depois de gravar: guarda no app o que foi para a planilha. */
+export async function registrarGravacao(g, calc, acoes) {
+  if (g?.gravadas) await registrarRdosDoApp(calc, acoes, g.gravadas);
+  if (g?.registrar?.length) await registrarChecklistsDoApp(calc, acoes, g.registrar);
+}
+
+/** Guarda quais checklists já estão na planilha (não são gravados de novo). */
+export async function registrarChecklistsDoApp(calc, acoes, lista) {
+  const doApp = { ...(calc.estado.config?.checklistDoApp || {}) };
+  for (const g of lista) doApp[g.fid] = { numero: g.numero, aba: g.aba, em: Date.now() };
+  await acoes.salvarConfig({ checklistDoApp: doApp });
+}
+
 /** Guarda quais abas do RDO o app escreveu (a importação não as conta como emitidas). */
 export async function registrarRdosDoApp(calc, acoes, gravadas) {
   const doApp = { ...(calc.estado.config?.rdoDoApp || {}) };
@@ -288,6 +353,11 @@ export async function sincronizarPasta(dir, obterCalc, acoes, meta = {}, { forca
     const r = relatorio[tipo];
     const sig = assinatura(tipo, calc);
     if (sig === m.assinatura && !forcar) continue;
+    // checklist sem aprovado novo: nada a gravar, nem espera o intervalo
+    if (tipo === 'checklist' && !checklistsParaGravar(calc).length) {
+      m.assinatura = sig;
+      continue;
+    }
     if (!forcar && m.gravadoEm && agora.getTime() - m.gravadoEm < intervaloMin) {
       r.aguardando = true;
       continue;
@@ -298,14 +368,20 @@ export async function sincronizarPasta(dir, obterCalc, acoes, meta = {}, { forca
       continue;
     }
     try {
-      const g = await gravarTipo(arq, calc, tipo === 'rdo' ? { datas: rdosParaGravar(calc).map((x) => x.data) } : {}, agora);
-      if (g?.conflitos?.length) r.aviso = `não gravei ${g.conflitos.join('; ')}`;
+      const opcoes = await opcoesDeGravacao(tipo, calc, acoes);
+      if (!opcoes) {
+        // nada novo para esta planilha: nem abre o arquivo
+        m.assinatura = sig;
+        continue;
+      }
+      const g = await gravarTipo(arq, calc, opcoes, agora);
+      if (g?.conflitos?.length) r.aviso = tipo === 'checklist' ? g.conflitos.join('; ') : `não gravei ${g.conflitos.join('; ')}`;
       if (g?.bytes) {
         r.gravou = g.texto;
         m.escrito = g.modificado;
         m.gravadoEm = agora.getTime();
-        if (g.gravadas) await registrarRdosDoApp(calc, acoes, g.gravadas);
       }
+      await registrarGravacao(g, calc, acoes);
       m.assinatura = sig;
     } catch (err) {
       r.erro = err.message;

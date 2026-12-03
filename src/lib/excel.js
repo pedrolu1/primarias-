@@ -88,7 +88,7 @@ export async function gerarExcel(tipo, calc, opcoes = {}) {
         const r = await gravarNaPasta(tipo, calc, opcoes);
         if (r?.conflitos?.length) toast(`Não gravei: ${r.conflitos.join('; ')}.`, 'error', 9000);
         if (r?.bytes) toast(`Gravado na pasta: ${r.arquivo} (${r.texto}).`, 'ok', 6000);
-        else if (!r?.conflitos?.length) toast(tipo === 'rdo' ? 'Nenhum RDO novo para gravar: feche o RDO do dia antes.' : 'Nada novo para gravar.', 'info', 6000);
+        else if (!r?.conflitos?.length) toast({ rdo: 'Nenhum RDO novo para gravar: feche o RDO do dia antes.', checklist: 'Nenhum checklist aprovado novo para gravar: todos já estão na planilha.' }[tipo] || 'Nada novo para gravar.', 'info', 6000);
       } catch (err) {
         toast(err.message, 'error', 9000);
       }
