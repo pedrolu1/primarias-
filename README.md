@@ -27,7 +27,11 @@ fornos da coqueria. Publicado em https://reframax-primarias.netlify.app (site
   (fornos da Curva S × 6), as revestidas (massa 1200) no período, o percentual
   de atendimento e a projeção pelo ritmo das últimas 3 semanas, por dia útil:
   quantas primárias saem até o fim do período, quando a meta é batida e quando
-  a bateria termina, comparado ao fim previsto na Curva S.
+  a bateria termina, comparado ao fim previsto na Curva S. O botão "Simular
+  meta" deixa testar outra meta (só na tela, não fica salva) e compara o ritmo
+  necessário com o ritmo atual, a média do contrato e o melhor ritmo já feito
+  (a melhor sequência de 3 semanas, que vale como capacidade comprovada), além
+  da frente liberada (primárias instaladas esperando revestimento).
 - **Documentos:** PDF do mapa, da Curva S, do espelho da medição e do checklist
   com as fotos (por forno ou o BM inteiro), e as planilhas de controle
   preenchidas pelo app: Gestão Visual, Curva S, RDO e Resumo da medição. O app

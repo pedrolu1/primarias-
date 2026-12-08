@@ -340,62 +340,119 @@ export function bmsDoContrato(calc) {
 
 // ---------------------------------------------------------------------------
 // Meta do período (o BM em andamento) e projeção. A meta vem da Curva S, em
-// fornos, e cada forno tem 6 primárias. Revestida é a primária com a massa
-// 1200, contada no BM da semana em que fechou, como na medição (o período vai
-// da primeira segunda-feira do BM ao domingo da última semana dele). A
-// projeção segue o ritmo das últimas 3 semanas completas, por dia útil: o
-// sábado trabalhado entra no ritmo e, à frente, contam só os dias úteis.
+// fornos, e cada forno tem 6 primárias; o planejador pode simular outra meta
+// na tela (não fica salva). Revestida é a primária com a massa 1200, contada
+// no BM da semana em que fechou, como na medição (o período vai da primeira
+// segunda-feira do BM ao domingo da última semana dele).
+//
+// Ritmo é primária revestida por dia útil: o sábado trabalhado entra na conta
+// e, à frente, contam só os dias úteis. Três ritmos: o recente (últimas 3
+// semanas completas), a média do contrato (do primeiro revestimento até
+// ontem) e o melhor já feito (a melhor sequência de 3 semanas do contrato),
+// que serve de capacidade comprovada da equipe.
 // ---------------------------------------------------------------------------
 const DIAS_DO_RITMO = 21;
-const PRIMARIAS_POR_FORNO = 6;
+export const PRIMARIAS_POR_FORNO = 6;
 const diaDeObra = (d) => diaUtil(d) && !FERIADOS.includes(d);
 function diasDeObra(de, ate) {
   let n = 0;
   for (let d = de; d <= ate; d = somarDias(d, 1)) if (diaDeObra(d)) n++;
   return n;
 }
+const ritmoEntre = (datas, de, ate) => {
+  const revestidas = datas.filter((d) => d >= de && d <= ate).length;
+  const porDia = revestidas / (diasDeObra(de, ate) || 1);
+  return { de, ate, revestidas, porDia, porSemana: porDia * 5 };
+};
 
-export function metaDoPeriodo(calc, dataHoje = hoje()) {
+/** A melhor sequência de 3 semanas (21 dias corridos) até `ate`, pela média por dia útil. */
+function melhorRitmo(datas, de, ate) {
+  let melhor = null;
+  let a = 0;
+  let b = 0;
+  for (let fimJ = somarDias(de, DIAS_DO_RITMO - 1); fimJ <= ate; fimJ = somarDias(fimJ, 1)) {
+    const iniJ = somarDias(fimJ, -(DIAS_DO_RITMO - 1));
+    while (b < datas.length && datas[b] <= fimJ) b++;
+    while (a < b && datas[a] < iniJ) a++;
+    const porDia = (b - a) / (diasDeObra(iniJ, fimJ) || 1);
+    // empate: fica a mais recente
+    if (!melhor || porDia >= melhor.porDia) melhor = { de: iniJ, ate: fimJ, revestidas: b - a, porDia, porSemana: porDia * 5 };
+  }
+  return melhor || ritmoEntre(datas, de, ate);
+}
+
+export function metaDoPeriodo(calc, dataHoje = hoje(), metaSimulada = null) {
   const bmId = bmDaSemana(dataHoje);
   const semanas = semanasDoBm(bmId);
   const inicio = semanas[0].ini;
   const fim = semanas[semanas.length - 1].fim;
-  const bat = contratoAtivo().bateria;
-  const datas = PRIMARIAS.filter((p) => p.bateria === bat).map((p) => calc.feitas[p.idx][I_MASSA]).filter(Boolean).sort();
-  const total = PRIMARIAS.filter((p) => p.bateria === bat).length;
+  const contrato = contratoAtivo();
+  const prims = PRIMARIAS.filter((p) => p.bateria === contrato.bateria);
+  const datas = prims.map((p) => calc.feitas[p.idx][I_MASSA]).filter(Boolean).sort();
+  const total = prims.length;
   const entre = (de, ate) => datas.filter((d) => d >= de && d <= ate).length;
   const ontem = somarDias(dataHoje, -1);
 
   const curva = curvaBm(calc, bmId);
-  const meta = curva.meta * PRIMARIAS_POR_FORNO;
+  const metaCurva = curva.meta * PRIMARIAS_POR_FORNO;
+  const simulada = metaSimulada != null && metaSimulada !== '' && Number.isFinite(Number(metaSimulada)) && Number(metaSimulada) >= 0;
+  const meta = simulada ? Math.round(Number(metaSimulada)) : metaCurva;
   const noPeriodo = datas.filter((d) => d >= inicio && d <= fim);
   const revestidas = noPeriodo.length;
   const fornosFechados = fornosFechadosEntre(calc, inicio, fim).length;
-
-  // ritmo: revestidas nas 3 semanas antes de hoje, divididas pelos dias úteis delas
-  const janela = { de: somarDias(dataHoje, -DIAS_DO_RITMO), ate: ontem };
-  const naJanela = entre(janela.de, janela.ate);
-  const porDia = naJanela / (diasDeObra(janela.de, janela.ate) || 1);
-
-  // hoje ainda está em andamento: conta o que já saiu ou o ritmo, o que for maior
-  const deHoje = entre(dataHoje, dataHoje);
-  const hojeConta = diaDeObra(dataHoje) ? Math.max(deHoje, porDia) : deHoje;
-  const projetar = (ateOntem, ate) => ateOntem + hojeConta + porDia * diasDeObra(somarDias(dataHoje, 1), ate);
-  const quando = (ateOntem, alvo) => {
-    let soma = ateOntem + hojeConta;
-    if (soma >= alvo) return dataHoje;
-    if (!porDia) return null;
-    for (let d = somarDias(dataHoje, 1), n = 0; n < 1100; d = somarDias(d, 1), n++) {
-      if (diaDeObra(d)) soma += porDia;
-      if (soma >= alvo - 1e-9) return d;
-    }
-    return null;
-  };
-
-  const periodoAteOntem = entre(inicio, ontem);
-  const fimDoPeriodo = Math.min(total - datas.length + revestidas, Math.floor(projetar(periodoAteOntem, fim) + 1e-9));
   const faltamMeta = Math.max(0, meta - revestidas);
   const diasRestantes = diasDeObra(dataHoje, fim);
+  const periodoAteOntem = entre(inicio, ontem);
+  const deHoje = entre(dataHoje, dataHoje);
+  const restantesNaBateria = total - datas.length;
+  // a meta não pode passar do que resta na bateria
+  const maximoNoPeriodo = revestidas + restantesNaBateria;
+  const cabeNaBateria = meta <= maximoNoPeriodo;
+  // frente para o revestimento: primárias instaladas que ainda não têm a massa 1200
+  const frente = prims.filter((p) => calc.feitas[p.idx][IDX.assentamento] && !calc.feitas[p.idx][I_MASSA]).length;
+
+  // os três ritmos, só com o que já fechou até ontem
+  const historico = datas.filter((d) => d >= contrato.inicio && d <= ontem);
+  const recente = ritmoEntre(datas, somarDias(dataHoje, -DIAS_DO_RITMO), ontem);
+  const media = historico.length ? ritmoEntre(datas, historico[0], ontem) : null;
+  const melhor = historico.length ? melhorRitmo(historico, historico[0], ontem) : null;
+
+  /** Projeção num ritmo: quanto sai até o fim do período, quando bate a meta e quando a bateria termina. */
+  const cenario = (ritmo) => {
+    const porDia = ritmo?.porDia || 0;
+    // hoje ainda está em andamento: conta o que já saiu ou o ritmo, o que for maior
+    const hojeConta = diaDeObra(dataHoje) ? Math.max(deHoje, porDia) : deHoje;
+    const quando = (ateOntem, alvo) => {
+      let soma = ateOntem + hojeConta;
+      if (soma >= alvo) return dataHoje;
+      if (!porDia) return null;
+      for (let d = somarDias(dataHoje, 1), n = 0; n < 1100; d = somarDias(d, 1), n++) {
+        if (diaDeObra(d)) soma += porDia;
+        if (soma >= alvo - 1e-9) return d;
+      }
+      return null;
+    };
+    const projetado = periodoAteOntem + hojeConta + porDia * diasDeObra(somarDias(dataHoje, 1), fim);
+    const fimDoPeriodo = Math.min(restantesNaBateria + revestidas, Math.floor(projetado + 1e-9));
+    return {
+      fimDoPeriodo,
+      atendimento: meta ? fimDoPeriodo / meta : null,
+      // meta já batida: o dia em que a primária da meta fechou
+      dataMeta: !meta || meta > maximoNoPeriodo ? null : revestidas >= meta ? noPeriodo[meta - 1] : quando(periodoAteOntem, meta),
+      dataFimBateria: !restantesNaBateria ? datas[datas.length - 1] : quando(entre('0000-00-00', ontem), total)
+    };
+  };
+  const projecao = cenario(recente);
+  // ritmo que bate a meta no último dia útil do período; hoje, se for dia de
+  // obra, conta como um dia inteiro (o que já saiu hoje faz parte dele)
+  let porDiaNecessario = 0;
+  if (faltamMeta && cabeNaBateria) {
+    const futuros = diasDeObra(somarDias(dataHoje, 1), fim);
+    const comHoje = diaDeObra(dataHoje) ? (meta - periodoAteOntem) / (futuros + 1) : -1;
+    if (comHoje >= deHoje) porDiaNecessario = comHoje;
+    else if (futuros) porDiaNecessario = faltamMeta / futuros;
+  }
+  const necessario = porDiaNecessario ? { porDia: porDiaNecessario, porSemana: porDiaNecessario * 5 } : null;
   const planilha = semanasDaPlanilha(calc).filter((l) => Number(l.previsto) > 0);
 
   return {
@@ -403,26 +460,28 @@ export function metaDoPeriodo(calc, dataHoje = hoje()) {
     inicio,
     fim,
     semanas: [semanas[0].semana, semanas[semanas.length - 1].semana],
+    metaCurva,
     metaFornos: curva.meta,
+    simulada,
     meta,
     revestidas,
     fornosFechados,
+    maximoNoPeriodo,
+    frente,
     atendimento: meta ? revestidas / meta : null,
     faltamMeta,
     diasRestantes,
-    ritmo: { ...janela, revestidas: naJanela, porDia, porSemana: porDia * 5 },
-    projecao: {
-      fimDoPeriodo,
-      atendimento: meta ? fimDoPeriodo / meta : null,
-      // meta já batida: o dia em que a primária da meta fechou
-      dataMeta: !meta ? null : revestidas >= meta ? noPeriodo[meta - 1] : quando(periodoAteOntem, meta),
-      necessarioPorSemana: faltamMeta && diasRestantes ? (faltamMeta / diasRestantes) * 5 : 0
-    },
+    // ritmo que falta para bater a meta até o fim do período (primárias por dia útil)
+    necessario,
+    ritmo: recente,
+    ritmos: { recente, media, melhor },
+    cenarios: { recente: projecao, media: media && cenario(media), melhor: melhor && cenario(melhor), necessario: necessario && cenario(necessario) },
+    projecao: { ...projecao, necessarioPorSemana: necessario?.porSemana || 0 },
     contrato: {
       total,
       revestidas: datas.length,
-      faltam: total - datas.length,
-      dataFim: datas.length >= total ? datas[datas.length - 1] : quando(entre('0000-00-00', ontem), total),
+      faltam: restantesNaBateria,
+      dataFim: projecao.dataFimBateria,
       previstoFim: planilha.length ? planilha[planilha.length - 1].fim : null
     }
   };
