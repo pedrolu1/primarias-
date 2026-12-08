@@ -37,6 +37,10 @@ fornos da coqueria. Publicado em https://reframax-primarias.netlify.app (site
   vai para o Excel quando o planejador clica em "Fechar RDO" no painel: vira a
   aba do dia, logo depois da última. Arquivo aberto no Excel espera fechar. Antes de mudar um arquivo, o app guarda uma
   cópia do dia em `_backup_app`, ao lado dele (ficam as 7 mais recentes).
+- **A planilha manda:** na Gestão Visual, data digitada à mão nas colunas de
+  demolição, instalação e revestimento vale sobre o lançamento do app, e o app
+  só preenche célula vazia, sem escrever por cima. Data que o app gravou e
+  alguém apagou na planilha desfaz o lançamento daquela primária no app.
 - **Sem internet:** o que for lançado (fotos inclusive) fica no aparelho e sobe
   sozinho quando a rede volta. O aviso no topo mostra "Sem internet", "Enviando"
   ou "Em dia".

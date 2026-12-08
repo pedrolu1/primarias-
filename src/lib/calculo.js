@@ -24,9 +24,20 @@ const I_MASSA = IDX.massa1200;
 // revestida com andaime "NÃO" na planilha entra com o andaime desmontado.
 // O planejador atualiza essa base pela tela Configuração; sem isso, vale a
 // que veio com o app.
+//
+// A planilha manda: data digitada nas colunas de demolição (M), instalação
+// (P), início (R) e fim (S) do revestimento vale sobre o lançamento do app. O
+// lançamento só preenche o que a planilha não tem. As datas que são só
+// consequência (andaime junto com a demolição, Injetbar junto com o fim do
+// revestimento quando falta o início) não ficam marcadas e o lançamento as
+// corrige.
 // ---------------------------------------------------------------------------
+/** Etapas que a planilha registra numa coluna própria. */
+export const ETAPAS_DA_PLANILHA = ['demolicao', 'assentamento', 'injetbar', 'massa1200'];
+
 function montarBase({ epoch, baterias, valores = 4 }) {
   const base = PRIMARIAS.map(() => new Array(N_ETAPAS).fill(null));
+  base.registrada = PRIMARIAS.map(() => new Array(N_ETAPAS).fill(false));
   const porBateria = PRIMARIAS.length / BATERIAS.length;
   BATERIAS.forEach((bat, bi) => {
     const arr = baterias[bat];
@@ -39,10 +50,15 @@ function montarBase({ epoch, baterias, valores = 4 }) {
       const fimRev = valores >= 4 ? v[3] : v[valores - 1];
       const andaimeNaPlanilha = valores >= 5 ? brutos[4] === 1 : null;
       const b = base[bi * porBateria + k];
+      const reg = base.registrada[bi * porBateria + k];
       if (demo) b[IDX.andaime] = b[IDX.demolicao] = demo;
       if (inst) b[IDX.assentamento] = inst;
       if (iniRev || fimRev) b[IDX.injetbar] = iniRev || fimRev;
       if (fimRev) b[IDX.massa1200] = fimRev;
+      reg[IDX.demolicao] = Boolean(demo);
+      reg[IDX.assentamento] = Boolean(inst);
+      reg[IDX.injetbar] = Boolean(iniRev);
+      reg[IDX.massa1200] = Boolean(fimRev);
       // revestida e sem andaime na planilha: o andaime já foi desmontado
       if (andaimeNaPlanilha === false && demo && fimRev) b[IDX.desmontagem] = fimRev;
     }
@@ -55,6 +71,19 @@ const baseDoApp = montarBase({ epoch: SEED_EPOCH, baterias: SEED_BATERIAS, valor
 // app ou anotado na Gestão Visual, precisa das fotos no app.
 const concluidosAntesDoApp = new Set(FORNOS.filter((f) => f.prims.every((id) => baseDoApp[primariaPorId[id].idx][IDX.massa1200])).map((f) => f.id));
 let baseImportada = { fonte: null, base: null };
+
+/**
+ * Datas que uma leitura da Gestão Visual tem nas colunas próprias de cada
+ * etapa: (primária, etapa) → data, ou null quando a célula está vazia.
+ */
+export function datasDaPlanilha(fonte) {
+  const base = montarBase(fonte);
+  return (pid, etapa) => {
+    const p = primariaPorId[pid];
+    const e = IDX[etapa];
+    return p && base.registrada[p.idx][e] ? base[p.idx][e] : null;
+  };
+}
 function baseAtual(estado) {
   const fonte = estado.base;
   if (!fonte?.baterias) return baseDoApp;
@@ -67,8 +96,12 @@ let cache = { versao: -1, calc: null };
 /** Estado calculado; recalcula só quando o banco muda. */
 export function calcular(estado) {
   if (cache.versao === estado.versao && cache.calc) return cache.calc;
-  const feitas = baseAtual(estado).map((b) => b.slice());
+  const base = baseAtual(estado);
+  const feitas = base.map((b) => b.slice());
   const quem = PRIMARIAS.map(() => new Array(N_ETAPAS).fill(null)); // id do lançamento que fez
+  // data que o planejador apagou na planilha: o lançamento daquela primária e
+  // etapa, com aquela data, deixa de contar
+  const apagadas = estado.config?.apagadasNaPlanilha || {};
   const validos = estado.lancamentos
     .filter((l) => l.status === 'valido' && IDX[l.etapa] !== undefined)
     .sort((a, b) => a.criadoEmLocal - b.criadoEmLocal);
@@ -76,9 +109,14 @@ export function calcular(estado) {
     const e = IDX[l.etapa];
     for (const pid of l.prims) {
       const p = primariaPorId[pid];
-      if (!p) continue;
-      // mesma data da base também é do lançamento: o app grava os lançamentos
-      // na Gestão Visual e depois lê a planilha de volta como base
+      if (!p || [].concat(apagadas[`${pid}|${l.etapa}`] || []).includes(l.data)) continue;
+      // data digitada na planilha vale; o lançamento com a mesma data continua
+      // sendo de quem lançou (o app grava os lançamentos na Gestão Visual e
+      // depois lê a planilha de volta)
+      if (base.registrada?.[p.idx][e] && feitas[p.idx][e]) {
+        if (l.data === feitas[p.idx][e] && !quem[p.idx][e]) quem[p.idx][e] = l.id;
+        continue;
+      }
       if (!feitas[p.idx][e] || l.data < feitas[p.idx][e] || (l.data === feitas[p.idx][e] && !quem[p.idx][e])) {
         feitas[p.idx][e] = l.data;
         quem[p.idx][e] = l.id;
@@ -395,14 +433,21 @@ export function itensRdo(prims, etapaId) {
   return agrupado();
 }
 
-/** Fornos soprados no dia (registrados no Diário). */
+/**
+ * Fornos soprados no dia (registrados no Diário), com o lado: 'LM', 'LC' ou
+ * 'LM/LC'. Registro sem lado (feito antes da divisão) vale para os dois.
+ */
 export function sopragemDoDia(calc, data) {
-  const fornos = new Set();
+  const lados = {};
   for (const o of calc.estado.ocorrencias || []) {
     if (o.data !== data || o.status === 'cancelado' || o.tipo !== 'sopragem') continue;
-    for (const f of o.fornos || []) if (fornoPorId[f]) fornos.add(f);
+    for (const f of o.fornos || []) {
+      if (!fornoPorId[f]) continue;
+      const doRegistro = o.lados?.[f] === 'LM' || o.lados?.[f] === 'LC' ? [o.lados[f]] : ['LM', 'LC'];
+      lados[f] = new Set([...(lados[f] || []), ...doRegistro]);
+    }
   }
-  return [...fornos].sort();
+  return Object.keys(lados).sort().map((fid) => ({ fid, lado: ['LM', 'LC'].filter((l) => lados[fid].has(l)).join('/') }));
 }
 
 /**
@@ -463,7 +508,7 @@ export function rdoDoDia(calc, data) {
   });
   const atividades = etapas.filter((a) => a.prims.length);
   const soprados = sopragemDoDia(calc, data);
-  const sopragem = soprados.length ? { id: 'sopragem', titulo: TITULO_SOPRAGEM, cor: '#a2a9b8', fornos: soprados, itens: soprados.map((f) => `${nomeForno(f)} - LM/LC`) } : null;
+  const sopragem = soprados.length ? { id: 'sopragem', titulo: TITULO_SOPRAGEM, cor: '#a2a9b8', fornos: soprados.map((s) => s.fid), itens: soprados.map((s) => `${nomeForno(s.fid)} - ${s.lado}`) } : null;
   const naOrdem = ORDEM_RDO.map((id) => (id === 'sopragem' ? sopragem : atividades.find((a) => a.id === id))).filter(Boolean);
   const colunas = colunasRdo(naOrdem);
 
