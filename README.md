@@ -23,6 +23,11 @@ fornos da coqueria. Publicado em https://reframax-primarias.netlify.app (site
   coluna "SOPRAGEM DOS FORNOS"), Checklists (aprovar ou devolver as fotos; o número segue
   a sequência da medição), Documentos, Lançamentos, Correções, Desvios, Usuários
   e Configuração.
+- **Meta do período (Visão geral):** o BM em andamento, a meta em primárias
+  (fornos da Curva S × 6), as revestidas (massa 1200) no período, o percentual
+  de atendimento e a projeção pelo ritmo das últimas 3 semanas, por dia útil:
+  quantas primárias saem até o fim do período, quando a meta é batida e quando
+  a bateria termina, comparado ao fim previsto na Curva S.
 - **Documentos:** PDF do mapa, da Curva S, do espelho da medição e do checklist
   com as fotos (por forno ou o BM inteiro), e as planilhas de controle
   preenchidas pelo app: Gestão Visual, Curva S, RDO e Resumo da medição. O app

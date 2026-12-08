@@ -338,6 +338,96 @@ export function bmsDoContrato(calc) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Meta do período (o BM em andamento) e projeção. A meta vem da Curva S, em
+// fornos, e cada forno tem 6 primárias. Revestida é a primária com a massa
+// 1200, contada no BM da semana em que fechou, como na medição (o período vai
+// da primeira segunda-feira do BM ao domingo da última semana dele). A
+// projeção segue o ritmo das últimas 3 semanas completas, por dia útil: o
+// sábado trabalhado entra no ritmo e, à frente, contam só os dias úteis.
+// ---------------------------------------------------------------------------
+const DIAS_DO_RITMO = 21;
+const PRIMARIAS_POR_FORNO = 6;
+const diaDeObra = (d) => diaUtil(d) && !FERIADOS.includes(d);
+function diasDeObra(de, ate) {
+  let n = 0;
+  for (let d = de; d <= ate; d = somarDias(d, 1)) if (diaDeObra(d)) n++;
+  return n;
+}
+
+export function metaDoPeriodo(calc, dataHoje = hoje()) {
+  const bmId = bmDaSemana(dataHoje);
+  const semanas = semanasDoBm(bmId);
+  const inicio = semanas[0].ini;
+  const fim = semanas[semanas.length - 1].fim;
+  const bat = contratoAtivo().bateria;
+  const datas = PRIMARIAS.filter((p) => p.bateria === bat).map((p) => calc.feitas[p.idx][I_MASSA]).filter(Boolean).sort();
+  const total = PRIMARIAS.filter((p) => p.bateria === bat).length;
+  const entre = (de, ate) => datas.filter((d) => d >= de && d <= ate).length;
+  const ontem = somarDias(dataHoje, -1);
+
+  const curva = curvaBm(calc, bmId);
+  const meta = curva.meta * PRIMARIAS_POR_FORNO;
+  const noPeriodo = datas.filter((d) => d >= inicio && d <= fim);
+  const revestidas = noPeriodo.length;
+  const fornosFechados = fornosFechadosEntre(calc, inicio, fim).length;
+
+  // ritmo: revestidas nas 3 semanas antes de hoje, divididas pelos dias úteis delas
+  const janela = { de: somarDias(dataHoje, -DIAS_DO_RITMO), ate: ontem };
+  const naJanela = entre(janela.de, janela.ate);
+  const porDia = naJanela / (diasDeObra(janela.de, janela.ate) || 1);
+
+  // hoje ainda está em andamento: conta o que já saiu ou o ritmo, o que for maior
+  const deHoje = entre(dataHoje, dataHoje);
+  const hojeConta = diaDeObra(dataHoje) ? Math.max(deHoje, porDia) : deHoje;
+  const projetar = (ateOntem, ate) => ateOntem + hojeConta + porDia * diasDeObra(somarDias(dataHoje, 1), ate);
+  const quando = (ateOntem, alvo) => {
+    let soma = ateOntem + hojeConta;
+    if (soma >= alvo) return dataHoje;
+    if (!porDia) return null;
+    for (let d = somarDias(dataHoje, 1), n = 0; n < 1100; d = somarDias(d, 1), n++) {
+      if (diaDeObra(d)) soma += porDia;
+      if (soma >= alvo - 1e-9) return d;
+    }
+    return null;
+  };
+
+  const periodoAteOntem = entre(inicio, ontem);
+  const fimDoPeriodo = Math.min(total - datas.length + revestidas, Math.floor(projetar(periodoAteOntem, fim) + 1e-9));
+  const faltamMeta = Math.max(0, meta - revestidas);
+  const diasRestantes = diasDeObra(dataHoje, fim);
+  const planilha = semanasDaPlanilha(calc).filter((l) => Number(l.previsto) > 0);
+
+  return {
+    bm: bmId,
+    inicio,
+    fim,
+    semanas: [semanas[0].semana, semanas[semanas.length - 1].semana],
+    metaFornos: curva.meta,
+    meta,
+    revestidas,
+    fornosFechados,
+    atendimento: meta ? revestidas / meta : null,
+    faltamMeta,
+    diasRestantes,
+    ritmo: { ...janela, revestidas: naJanela, porDia, porSemana: porDia * 5 },
+    projecao: {
+      fimDoPeriodo,
+      atendimento: meta ? fimDoPeriodo / meta : null,
+      // meta já batida: o dia em que a primária da meta fechou
+      dataMeta: !meta ? null : revestidas >= meta ? noPeriodo[meta - 1] : quando(periodoAteOntem, meta),
+      necessarioPorSemana: faltamMeta && diasRestantes ? (faltamMeta / diasRestantes) * 5 : 0
+    },
+    contrato: {
+      total,
+      revestidas: datas.length,
+      faltam: total - datas.length,
+      dataFim: datas.length >= total ? datas[datas.length - 1] : quando(entre('0000-00-00', ontem), total),
+      previstoFim: planilha.length ? planilha[planilha.length - 1].fim : null
+    }
+  };
+}
+
 /** Semana corrente: previsto e fornos fechados, e o BM em andamento. */
 export function semanaAtual(calc) {
   const c = curvaBm(calc);

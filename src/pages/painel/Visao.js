@@ -8,8 +8,8 @@ import { graficoCurvaS } from '../../components/curvaS.js';
 import { abrirForno } from '../../components/detalheForno.js';
 import { abrirChecklistFotos } from '../../components/checklistFotos.js';
 import { FORNOS, contratoAtivo } from '../../data/obra.js';
-import { avancoFisico, idxsDaBateria, semanaAtual, producaoDiaria, rdoDoDia, checklists, curvaContrato, andamento } from '../../lib/calculo.js';
-import { hoje, somarDias, rotuloBm, curta } from '../../lib/datas.js';
+import { avancoFisico, idxsDaBateria, semanaAtual, producaoDiaria, rdoDoDia, checklists, curvaContrato, andamento, metaDoPeriodo } from '../../lib/calculo.js';
+import { hoje, somarDias, rotuloBm, curta, completa } from '../../lib/datas.js';
 
 const pct = (v, casas = 1) => `${(v * 100).toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas })}%`;
 
@@ -62,6 +62,7 @@ export function paginaVisao({ calc, perfil, leitura, mudou, ir }) {
 
   return [
     indicadores,
+    cartaoMetaDoPeriodo(metaDoPeriodo(calc, hj), bat),
     cartaoMapa,
     el('div', { class: 'painel-grade' }, [
       el('section', { class: 'cartao' }, [
@@ -75,6 +76,60 @@ export function paginaVisao({ calc, perfil, leitura, mudou, ir }) {
       graficoProducao(producaoDiaria(calc, somarDias(hj, -20), hj), { altura: 230 })
     ])
   ];
+}
+
+const inteiro = (n) => Math.round(n).toLocaleString('pt-BR');
+const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+
+/** Período (BM em andamento), meta, revestidas, atendimento e a projeção pelo ritmo recente. */
+function cartaoMetaDoPeriodo(m, bat) {
+  const { projecao: pj, ritmo, contrato: ct } = m;
+  const temMeta = m.meta > 0;
+  const prim = (n) => [String(n), el('small', {}, 'primárias')];
+  const semValor = (texto) => el('span', { class: 'num-texto' }, texto);
+  const batida = temMeta && m.revestidas >= m.meta;
+
+  const numeros = el('div', { class: 'indicadores quatro' }, [
+    indicador('Meta', temMeta ? prim(m.meta) : semValor('sem meta'), null, temMeta ? `${plural(m.metaFornos, 'forno', 'fornos')} na Curva S` : 'a Curva S não tem meta para este BM'),
+    indicador('Revestidas', prim(m.revestidas), null, `${plural(m.fornosFechados, 'forno fechado', 'fornos fechados')}`),
+    indicador('Atendimento', temMeta ? pct(m.atendimento) : semValor('sem meta'), temMeta ? m.atendimento : null, !temMeta ? 'revestidas ÷ meta' : batida ? 'meta batida' : `faltam ${plural(m.faltamMeta, 'primária', 'primárias')}`, batida ? 'bom' : ''),
+    !ritmo.porDia
+      ? indicador(`Projeção até ${curta(m.fim)}`, semValor('sem ritmo'), null, 'nada revestido nas últimas 3 semanas')
+      : indicador(`Projeção até ${curta(m.fim)}`, prim(pj.fimDoPeriodo), temMeta ? pj.atendimento : null,
+        temMeta ? `${pct(pj.atendimento, 0)} da meta no ritmo atual` : 'no ritmo atual', temMeta ? (pj.fimDoPeriodo >= m.meta ? 'bom' : 'alerta') : '')
+  ]);
+
+  const linhas = [];
+  linhas.push(ritmo.porDia
+    ? [el('strong', {}, 'Ritmo: '), `${plural(ritmo.revestidas, 'primária revestida', 'primárias revestidas')} nas últimas 3 semanas (${curta(ritmo.de)} a ${curta(ritmo.ate)}), cerca de ${inteiro(ritmo.porSemana)} por semana, ou ${(ritmo.porSemana / 6).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} fornos.`]
+    : [el('strong', {}, 'Ritmo: '), `nenhuma primária revestida nas últimas 3 semanas (${curta(ritmo.de)} a ${curta(ritmo.ate)}), então não dá para projetar datas.`]);
+  if (temMeta) {
+    let texto;
+    if (batida) texto = `batida em ${curta(pj.dataMeta)}.`;
+    else if (!m.diasRestantes) texto = `não há mais dias úteis no período e ficam faltando ${plural(m.faltamMeta, 'primária', 'primárias')}.`;
+    else if (pj.dataMeta && pj.dataMeta <= m.fim) texto = `no ritmo atual, as ${m.meta} primárias saem até ${curta(pj.dataMeta)}, dentro do período.`;
+    else {
+      const precisa = `bater até ${curta(m.fim)} pede ${inteiro(pj.necessarioPorSemana)} primárias por semana.`;
+      texto = pj.dataMeta ? `no ritmo atual, só seria batida em ${curta(pj.dataMeta)}, depois do fim do período; ${precisa}` : precisa;
+    }
+    linhas.push([el('strong', {}, 'Meta do período: '), texto]);
+  }
+  const previsto = ct.previstoFim ? ` A Curva S prevê terminar em ${completa(ct.previstoFim)}.` : '';
+  linhas.push([el('strong', {}, `Bateria ${bat}: `), !ct.faltam
+    ? `toda revestida, a última primária em ${completa(ct.dataFim)}.`
+    : `faltam ${ct.faltam} das ${ct.total} primárias.${ct.dataFim ? ` No ritmo atual, o revestimento termina em ${completa(ct.dataFim)}.` : ''}${previsto}`]);
+
+  return el('section', { class: 'cartao' }, [
+    el('div', { class: 'cartao-topo' }, [
+      el('div', {}, [
+        el('h3', {}, 'Meta do período'),
+        el('p', {}, `BM ${rotuloBm(m.bm)} · ${curta(m.inicio)} a ${curta(m.fim)} (${m.semanas[0]} a ${m.semanas[1]}) · ${plural(m.diasRestantes, 'dia útil', 'dias úteis')} pela frente`)
+      ])
+    ]),
+    numeros,
+    el('ul', { class: 'projecao' }, linhas.map((l) => el('li', {}, l))),
+    el('p', { class: 'projecao-nota' }, 'Como na medição, a semana inteira conta no BM da sua segunda-feira. A projeção usa o ritmo das últimas 3 semanas e conta só os dias úteis daqui para frente (sem sábado, domingo e feriado); parada fora do calendário não entra.')
+  ]);
 }
 
 function indicador(rotulo, valor, fracao, texto, classe = '', aoClicar = null) {
