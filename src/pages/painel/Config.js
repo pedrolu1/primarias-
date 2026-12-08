@@ -32,7 +32,8 @@ export function paginaConfig(ctx) {
         try {
           const { lerBaseDaGestaoVisual } = await import('../../lib/planilhas.js');
           const nova = lerBaseDaGestaoVisual(new Uint8Array(await arq.arrayBuffer()));
-          if (!confirm(`Atualizar a base com "${arq.name}"?\n\nDados até ${completa(nova.ate)}${nova.faltando ? `; ${nova.faltando} primárias não estão na planilha e ficam pendentes` : ''}. Os lançamentos feitos no app continuam valendo por cima da base.`)) return;
+          delete nova.presentes; // só serve para a sincronização da pasta
+          if (!confirm(`Atualizar a base com "${arq.name}"?\n\nDados até ${completa(nova.ate)}${nova.faltando ? `; ${nova.faltando} primárias não estão na planilha e ficam pendentes` : ''}. As datas da planilha valem; os lançamentos do app preenchem o que ela não tem.`)) return;
           await salvarBase({ ...nova, fonte: arq.name, importadoEm: Date.now() });
           await guardarModelo('gestao-visual', arq);
           toast('Base atualizada. O mapa e a curva já usam os dados novos.', 'ok', 6000);
@@ -66,7 +67,7 @@ export function paginaConfig(ctx) {
         ])
       ]),
       el('section', { class: 'cartao' }, [
-        el('div', { class: 'cartao-topo' }, [el('div', {}, [el('h3', {}, 'Base da planilha de Gestão Visual'), el('p', {}, 'O histórico antes do app: datas de demolição, instalação e revestimento e o andaime de cada primária. Os lançamentos do app valem por cima.')])]),
+        el('div', { class: 'cartao-topo' }, [el('div', {}, [el('h3', {}, 'Base da planilha de Gestão Visual'), el('p', {}, 'O histórico antes do app: datas de demolição, instalação e revestimento e o andaime de cada primária. As datas da planilha valem; os lançamentos do app preenchem o que ela não tem.')])]),
         el('p', { style: { fontSize: '14px' } }, base?.baterias
           ? `Importada de "${base.fonte || 'planilha'}"${base.importadoEm ? ` em ${new Date(base.importadoEm).toLocaleDateString('pt-BR')}` : ''}, com dados até ${completa(base.ate)}.`
           : `A que veio com o app, com dados até ${completa(SEED_ATE)}.`),

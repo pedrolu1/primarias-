@@ -2,7 +2,10 @@
 // o app o que mudou nelas fora do app e grava nelas o que mudou no app. Não
 // usa a tela: recebe a pasta (FileSystemDirectoryHandle ou algo com a mesma
 // cara, nos testes), o cálculo atual e as ações de gravar no banco.
-//   - Gestão Visual: a base do mapa vem dela; os lançamentos voltam para ela.
+//   - Gestão Visual: a base do mapa vem dela; os lançamentos voltam para ela,
+//     só nas células vazias. A planilha manda: data digitada nela vale sobre o
+//     lançamento, e data que o app gravou e alguém apagou desfaz o lançamento
+//     daquela primária.
 //   - Curva S: o previsto vem dela; o realizado volta para ela.
 //   - RDO: o último número e o acumulado de materiais vêm dele; o RDO que o
 //     planejador fecha no painel vira a aba do dia, logo depois da última.
@@ -10,8 +13,8 @@
 //     planejador aprova vira a aba do forno (com as fotos) e a linha no Controle.
 // Antes de mudar um arquivo, o app guarda uma cópia do dia em _backup_app.
 import * as P from './planilhas.js';
-import { FORNOS, contratoAtivo } from '../data/obra.js';
-import { semanasDaPlanilha, rdoUltimo, rdoDoDia, observacoesSugeridas, checklists } from './calculo.js';
+import { FORNOS, contratoAtivo, primariaPorId } from '../data/obra.js';
+import { semanasDaPlanilha, rdoUltimo, rdoDoDia, observacoesSugeridas, checklists, datasDaPlanilha, ETAPAS_DA_PLANILHA } from './calculo.js';
 import { hoje, inicioDaSemana, somarDias } from './datas.js';
 import { TIPOS_PASTA } from './tiposPasta.js';
 
@@ -152,13 +155,54 @@ export function assinatura(tipo, calc) {
 
 const mesmo = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+/**
+ * Lançamentos que já estavam na última gravação da Gestão Visual. Antes desta
+ * versão o app não guardava a lista: valem os lançados antes daquela gravação.
+ */
+export function lancamentosJaGravados(calc, m = {}) {
+  if (Array.isArray(m.gravados)) return new Set(m.gravados);
+  if (!m.gravadoEm) return new Set();
+  return new Set(calc.validos.filter((l) => (l.criadoEmLocal || 0) < m.gravadoEm).map((l) => l.id));
+}
+
+/**
+ * Datas que o app gravou na Gestão Visual e alguém apagou à mão: o lançamento
+ * daquela primária e etapa deixa de contar. Devolve o mapa completo para o
+ * banco e quantas são novas.
+ */
+export function apagadasNaPlanilha(calc, nova, presentes, gravados) {
+  const naPlanilha = datasDaPlanilha(nova);
+  const bat = contratoAtivo().bateria;
+  const mapa = Object.fromEntries(Object.entries(calc.estado.config?.apagadasNaPlanilha || {}).map(([k, v]) => [k, [].concat(v)]));
+  let n = 0;
+  for (const l of calc.validos) {
+    if (!gravados.has(l.id) || !ETAPAS_DA_PLANILHA.includes(l.etapa)) continue;
+    for (const pid of l.prims) {
+      if (primariaPorId[pid]?.bateria !== bat || !presentes?.has(pid) || naPlanilha(pid, l.etapa)) continue;
+      const chave = `${pid}|${l.etapa}`;
+      if ((mapa[chave] ||= []).includes(l.data)) continue;
+      mapa[chave].push(l.data);
+      n++;
+    }
+  }
+  return { mapa, n };
+}
+
 /** Traz para o app o que a planilha tem. Devolve um texto do que mudou, ou null. */
-async function importar(tipo, bytes, calc, acoes, arquivo) {
+async function importar(tipo, bytes, calc, acoes, arquivo, m = {}) {
   if (tipo === 'gestao') {
-    const nova = P.lerBaseDaGestaoVisual(bytes);
-    if (calc.estado.base && mesmo(calc.estado.base.baterias, nova.baterias)) return null;
-    await acoes.salvarBase({ ...nova, fonte: arquivo, importadoEm: Date.now() });
-    return 'base do mapa atualizada';
+    const { presentes, ...nova } = P.lerBaseDaGestaoVisual(bytes);
+    const textos = [];
+    const apagadas = apagadasNaPlanilha(calc, nova, presentes, lancamentosJaGravados(calc, m));
+    if (apagadas.n) {
+      await acoes.salvarConfig({ apagadasNaPlanilha: apagadas.mapa });
+      textos.push(`${apagadas.n} ${apagadas.n === 1 ? 'data apagada' : 'datas apagadas'} na planilha também ${apagadas.n === 1 ? 'saiu' : 'saíram'} do app`);
+    }
+    if (!(calc.estado.base && mesmo(calc.estado.base.baterias, nova.baterias))) {
+      await acoes.salvarBase({ ...nova, fonte: arquivo, importadoEm: Date.now() });
+      textos.unshift('base do mapa atualizada');
+    }
+    return textos.join('; ') || null;
   }
   if (tipo === 'curva') {
     const semanas = P.lerCurvaS(bytes);
@@ -265,6 +309,9 @@ export async function gravarTipo(arq, calc, opcoes = {}, agora = new Date()) {
     throw new Error(motivoDoErro(err, arq.nome));
   }
   r.modificado = (await arq.handle.getFile()).lastModified;
+  // o que estava na Gestão Visual nesta gravação: depois, célula vazia de um
+  // destes lançamentos quer dizer que alguém apagou à mão
+  if (arq.tipo === 'gestao') r.gravados = calc.validos.map((l) => l.id);
   return r;
 }
 
@@ -328,15 +375,20 @@ export async function sincronizarPasta(dir, obterCalc, acoes, meta = {}, { forca
     if (!TIPOS_PASTA[tipo].auto) continue;
     const m = { ...(novaMeta[arq.caminho] || {}) };
     const r = (relatorio[tipo] = { arquivo: arq.nome, caminho: arq.caminho, aberto: arq.aberto, outros: arq.outros });
-    // 1) mudou fora do app desde a última vez que o app leu ou gravou?
-    if (arq.modificado !== m.lido && arq.modificado !== m.escrito) {
+    // 1) mudou fora do app desde a última vez que o app leu ou gravou? (a
+    // Gestão Visual é relida uma vez quando o app ainda não sabe o que gravou
+    // nela, para achar as datas apagadas à mão)
+    const conferirApagadas = tipo === 'gestao' && !Array.isArray(m.gravados);
+    if ((arq.modificado !== m.lido && arq.modificado !== m.escrito) || conferirApagadas) {
       try {
         const bytes = new Uint8Array(await (await arq.handle.getFile()).arrayBuffer());
-        const texto = await importar(tipo, bytes, obterCalc(), acoes, arq.nome);
+        const calcAntes = obterCalc();
+        const texto = await importar(tipo, bytes, calcAntes, acoes, arq.nome, m);
         if (texto) {
           r.importou = texto;
           importou = true;
         }
+        if (conferirApagadas) m.gravados = [...lancamentosJaGravados(calcAntes, m)];
         m.lido = arq.modificado;
       } catch (err) {
         r.erro = err?.message?.startsWith('Não achei') || err?.message?.startsWith('A aba') ? err.message : `Não consegui ler "${arq.nome}".`;
@@ -380,6 +432,7 @@ export async function sincronizarPasta(dir, obterCalc, acoes, meta = {}, { forca
         r.gravou = g.texto;
         m.escrito = g.modificado;
         m.gravadoEm = agora.getTime();
+        if (g.gravados) m.gravados = g.gravados;
       }
       await registrarGravacao(g, calc, acoes);
       m.assinatura = sig;

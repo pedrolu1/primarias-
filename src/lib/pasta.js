@@ -205,7 +205,7 @@ export async function gravarNaPasta(tipo, calc, opcoes = {}) {
   const r = await gravarTipo(arq, calc, opcoes);
   await registrarGravacao(r, calc, acoes);
   if (r?.bytes) {
-    meta[arq.caminho] = { ...(meta[arq.caminho] || {}), escrito: r.modificado, gravadoEm: Date.now() };
+    meta[arq.caminho] = { ...(meta[arq.caminho] || {}), escrito: r.modificado, gravadoEm: Date.now(), ...(r.gravados ? { gravados: r.gravados } : {}) };
     await guardarValor(CHAVE_META, meta);
     estado.relatorio = { ...estado.relatorio, [tipo]: { arquivo: arq.nome, caminho: arq.caminho, gravou: r.texto, quando: Date.now() } };
     avisar();

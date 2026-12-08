@@ -309,19 +309,39 @@ export function atualizarGestaoVisual(bytes, calc, { agora = new Date(), bateria
   const { aba } = bd;
   const resumo = { primarias: 0, celulas: 0, linhas: 0, semLinha: [] };
   const vistas = new Set();
+  // célula nova (sem formato) ganha o formato de data da mesma coluna, para
+  // não aparecer como número no Excel
+  const formatoData = {};
+  const formatoDaColuna = (col) => {
+    if (!(col in formatoData)) {
+      formatoData[col] = null;
+      for (const r of aba.linhas()) {
+        if (r < 32) continue;
+        const v = aba.valor(`${col}${r}`);
+        const e = aba.estilo(`${col}${r}`);
+        if (typeof v === 'number' && v > 40000 && e != null) {
+          formatoData[col] = e;
+          break;
+        }
+      }
+    }
+    return formatoData[col];
+  };
   const ajustar = (ref, valor) => {
     if (aba.temFormula(ref)) return;
-    if (aba.definir(ref, valor)) resumo.celulas++;
+    const estilo = typeof valor === 'object' && valor?.data ? formatoDaColuna(ref.replace(/\d+$/, '')) : null;
+    if (aba.definir(ref, valor, { estilo })) resumo.celulas++;
   };
-  const dataDe = (ref) => {
+  // a planilha manda: o app só preenche célula vazia, nunca escreve por cima
+  // do que já está lá (data digitada à mão, gravada antes ou um texto)
+  const vazia = (ref) => {
     const v = aba.valor(ref);
-    return typeof v === 'number' && v > 0 ? dataDoSerial(v) : null;
+    return v === null || v === undefined || String(v).trim() === '';
   };
   const par = (r, colIni, colFim, d) => {
-    if (!d) return;
-    if (dataDe(`${colFim}${r}`) !== d) ajustar(`${colFim}${r}`, { data: d });
-    const ini = dataDe(`${colIni}${r}`);
-    if (!ini || ini > d) ajustar(`${colIni}${r}`, { data: d });
+    if (!d || !vazia(`${colFim}${r}`)) return;
+    ajustar(`${colFim}${r}`, { data: d });
+    if (vazia(`${colIni}${r}`)) ajustar(`${colIni}${r}`, { data: d });
   };
   for (const r of aba.linhas()) {
     if (r < 32) continue;
@@ -340,10 +360,7 @@ export function atualizarGestaoVisual(bytes, calc, { agora = new Date(), bateria
     // revestimento: começa no Injetbar e termina na massa 1200
     par(r, 'R', 'S', f[IDX.massa1200]);
     const iniRev = f[IDX.injetbar] || f[IDX.massa1200];
-    if (iniRev) {
-      const atual = dataDe(`R${r}`);
-      if (!atual || atual > iniRev) ajustar(`R${r}`, { data: iniRev });
-    }
+    if (iniRev && vazia(`R${r}`)) ajustar(`R${r}`, { data: iniRev });
     // andaime: só o que foi lançado no app (a planilha sabe o resto)
     if (q[IDX.desmontagem]) ajustar(`K${r}`, 'NÃO');
     else if (q[IDX.andaime] && !f[IDX.desmontagem]) ajustar(`K${r}`, 'SIM');
@@ -806,7 +823,8 @@ export function lerBaseDaGestaoVisual(bytes, { epoch = '2025-09-01' } = {}) {
     (baterias[p.bateria] ||= []).push(...(v || [-1, -1, -1, -1, 0]));
   }
   if (porId.size < PRIMARIAS.length / 2) throw new Error('A aba "Banco de Dados" não tem as primárias esperadas.');
-  return { epoch, valores: 5, baterias, ate: ultima, faltando };
+  // presentes: primárias com linha na aba (para saber o que foi apagado); não vai para o banco
+  return { epoch, valores: 5, baterias, ate: ultima, faltando, presentes: new Set(porId.keys()) };
 }
 
 // ---------------------------------------------------------------------------
