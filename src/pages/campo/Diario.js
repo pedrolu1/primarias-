@@ -20,7 +20,19 @@ let dia = null;
 let tipo = 'ocorrencia';
 let rascunho = '';
 let blocoSopragem = null;
+// fornos marcados na sopragem, por lado: "B7-F04|LM"
 const soprados = new Set();
+const LADOS_SOPRO = [['LM', 'Lado máquina (LM)'], ['LC', 'Lado coque (LC)']];
+/** Os marcados agrupados por forno: [['B7-F04', 'LM/LC'], ['B7-F05', 'LM']]. */
+function sopradosPorForno() {
+  const por = {};
+  for (const k of soprados) {
+    const [fid, lado] = k.split('|');
+    (por[fid] ||= []).push(lado);
+  }
+  return Object.keys(por).sort().map((fid) => [fid, ['LM', 'LC'].filter((l) => por[fid].includes(l)).join('/')]);
+}
+const textoSoprados = (lista) => lista.map(([fid, lado]) => `${fid.replace('-', ' ')} ${lado}`).join(', ');
 const NOME_TIPO = Object.fromEntries(TIPOS_OCORRENCIA.map((t) => [t.id, t.nome]));
 const STATUS = { rascunho: 'RDO aberto', fechado: 'RDO fechado', assinado: 'RDO assinado', planilha: 'Emitido na planilha' };
 
@@ -53,9 +65,11 @@ export function paginaDiario(ctx) {
         toast('Toque nos fornos que foram soprados.', 'info');
         return;
       }
-      const fornos = [...soprados].sort();
-      const lista = fornos.map((f) => f.replace('-', ' ')).join(', ');
-      registrarOcorrencia({ data: dia, tipo, texto: t || `Sopragem dos fornos ${lista}`, autor: autorDe(perfil), fornos });
+      const marcados = sopradosPorForno();
+      const fornos = marcados.map(([fid]) => fid);
+      // só guarda o lado quando foi um lado só; sem lado vale para os dois
+      const lados = Object.fromEntries(marcados.filter(([, lado]) => lado !== 'LM/LC'));
+      registrarOcorrencia({ data: dia, tipo, texto: t || `Sopragem dos fornos ${textoSoprados(marcados)}`, autor: autorDe(perfil), fornos, lados });
       soprados.clear();
       rascunho = '';
       vibrar(12);
@@ -89,7 +103,7 @@ export function paginaDiario(ctx) {
       type: 'button', class: 'tipo-op', style: { height: 'auto', minHeight: '34px', padding: '6px 12px', textAlign: 'left', fontWeight: 500 },
       onclick: () => { rascunho = rascunho.trim() ? `${rascunho.trim()}; ${a}` : a; texto.value = rascunho; texto.focus(); texto.setSelectionRange(rascunho.length, rascunho.length); }
     }, a.trim() + (a.endsWith(' ') ? '…' : '')))),
-    el('button', { type: 'button', class: 'btn btn-primary', onclick: registrar }, [el('span', { html: ic.plus(18) }), tipo === 'sopragem' && soprados.size ? `Registrar sopragem (${soprados.size})` : 'Registrar'])
+    el('button', { type: 'button', class: 'btn btn-primary', onclick: registrar }, [el('span', { html: ic.plus(18) }), tipo === 'sopragem' && soprados.size ? `Registrar sopragem (${sopradosPorForno().length})` : 'Registrar'])
   ]);
 
   const meus = (o) => o.autor?.uid === perfil.uid;
@@ -136,28 +150,32 @@ export function paginaDiario(ctx) {
   ];
 }
 
-/** Sopragem: escolhe o bloco e toca nos fornos soprados no dia. */
+/** Sopragem: escolhe o bloco e toca nos fornos soprados no dia, em cada lado. */
 function escolherFornos(calc, blocoAtual, redesenhar) {
   const bat = contratoAtivo().bateria;
   const blocos = blocosDa(bat);
   blocoSopragem ||= blocoAtual || blocos[0];
   const fornos = FORNOS.filter((f) => f.bloco === blocoSopragem);
   return el('div', { class: 'pilha', style: { gap: '10px' } }, [
-    el('p', { class: 'fraco', style: { fontSize: '13.5px' } }, 'Toque nos fornos soprados hoje. Entra na coluna "Sopragem dos fornos" do RDO e não muda o mapa.'),
+    el('p', { class: 'fraco', style: { fontSize: '13.5px' } }, 'Toque nos fornos soprados hoje, no lado em que foram soprados. Soprou dos dois lados, marque nos dois. Entra na coluna "Sopragem dos fornos" do RDO e não muda o mapa.'),
     el('div', { class: 'tipos-ocorrencia', role: 'radiogroup', 'aria-label': 'Bloco' }, blocos.map((bl) => el('button', {
       type: 'button', role: 'radio', 'aria-checked': String(bl === blocoSopragem), class: `tipo-op${bl === blocoSopragem ? ' ativo' : ''}`,
       onclick: () => { blocoSopragem = bl; redesenhar(); }
     }, bl))),
-    el('div', { class: 'grade-fornos', style: { '--colunas': String(Math.min(FORNOS_POR_BLOCO, 6)) } }, fornos.map((f) => {
-      const marcado = soprados.has(f.id);
-      return el('button', {
-        type: 'button', class: `sopro-op${marcado ? ' ativo' : ''}`, 'aria-pressed': String(marcado),
-        'aria-label': `Forno ${f.forno} do bloco ${f.bloco}`,
-        onclick: () => { if (marcado) soprados.delete(f.id); else soprados.add(f.id); redesenhar(); }
-      }, `F${String(f.forno).padStart(2, '0')}`);
-    })),
+    ...LADOS_SOPRO.map(([lado, nome]) => el('div', { class: 'pilha', style: { gap: '6px' } }, [
+      el('div', { class: 'sopro-lado' }, nome),
+      el('div', { class: 'grade-fornos', role: 'group', 'aria-label': nome, style: { '--colunas': String(Math.min(FORNOS_POR_BLOCO, 6)) } }, fornos.map((f) => {
+        const chave = `${f.id}|${lado}`;
+        const marcado = soprados.has(chave);
+        return el('button', {
+          type: 'button', class: `sopro-op${marcado ? ' ativo' : ''}`, 'aria-pressed': String(marcado),
+          'aria-label': `Forno ${f.forno} do bloco ${f.bloco}, ${nome}`,
+          onclick: () => { if (marcado) soprados.delete(chave); else soprados.add(chave); redesenhar(); }
+        }, `F${String(f.forno).padStart(2, '0')}`);
+      }))
+    ])),
     soprados.size ? el('div', { class: 'entre' }, [
-      el('span', { class: 'fraco', style: { fontSize: '13px' } }, [...soprados].sort().map((f) => f.replace('-', ' ')).join(', ')),
+      el('span', { class: 'fraco', style: { fontSize: '13px' } }, textoSoprados(sopradosPorForno())),
       el('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => { soprados.clear(); redesenhar(); } }, 'Limpar')
     ]) : null
   ]);

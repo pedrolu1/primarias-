@@ -395,14 +395,21 @@ export function itensRdo(prims, etapaId) {
   return agrupado();
 }
 
-/** Fornos soprados no dia (registrados no Diário). */
+/**
+ * Fornos soprados no dia (registrados no Diário), com o lado: 'LM', 'LC' ou
+ * 'LM/LC'. Registro sem lado (feito antes da divisão) vale para os dois.
+ */
 export function sopragemDoDia(calc, data) {
-  const fornos = new Set();
+  const lados = {};
   for (const o of calc.estado.ocorrencias || []) {
     if (o.data !== data || o.status === 'cancelado' || o.tipo !== 'sopragem') continue;
-    for (const f of o.fornos || []) if (fornoPorId[f]) fornos.add(f);
+    for (const f of o.fornos || []) {
+      if (!fornoPorId[f]) continue;
+      const doRegistro = o.lados?.[f] === 'LM' || o.lados?.[f] === 'LC' ? [o.lados[f]] : ['LM', 'LC'];
+      lados[f] = new Set([...(lados[f] || []), ...doRegistro]);
+    }
   }
-  return [...fornos].sort();
+  return Object.keys(lados).sort().map((fid) => ({ fid, lado: ['LM', 'LC'].filter((l) => lados[fid].has(l)).join('/') }));
 }
 
 /**
@@ -463,7 +470,7 @@ export function rdoDoDia(calc, data) {
   });
   const atividades = etapas.filter((a) => a.prims.length);
   const soprados = sopragemDoDia(calc, data);
-  const sopragem = soprados.length ? { id: 'sopragem', titulo: TITULO_SOPRAGEM, cor: '#a2a9b8', fornos: soprados, itens: soprados.map((f) => `${nomeForno(f)} - LM/LC`) } : null;
+  const sopragem = soprados.length ? { id: 'sopragem', titulo: TITULO_SOPRAGEM, cor: '#a2a9b8', fornos: soprados.map((s) => s.fid), itens: soprados.map((s) => `${nomeForno(s.fid)} - ${s.lado}`) } : null;
   const naOrdem = ORDEM_RDO.map((id) => (id === 'sopragem' ? sopragem : atividades.find((a) => a.id === id))).filter(Boolean);
   const colunas = colunasRdo(naOrdem);
 
