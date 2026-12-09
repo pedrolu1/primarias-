@@ -122,6 +122,7 @@ export function salvarDesvio(data, desvio) {
 export function salvarConfig(mudancas) {
   gravar((e) => ({ config: { ...e.config, ...mudancas } }));
 }
+export const substituirConfig = salvarConfig;
 export function salvarBase(base) {
   gravar(() => ({ base }));
   return Promise.resolve();

@@ -42,6 +42,54 @@ const I_MASSA = IDX.massa1200;
 /** Etapas que a planilha registra numa coluna própria. */
 export const ETAPAS_DA_PLANILHA = ['demolicao', 'assentamento', 'injetbar', 'massa1200'];
 
+/**
+ * Datas de lançamentos que a Gestão Visual desfez (sumiram dela depois de o
+ * app gravar), só as que ainda têm lançamento válido e que a planilha não
+ * voltou a ter, por forno, para a tela Configuração poder trazer de volta:
+ * [{ fid, itens: [{ chave, pid, etapa, data, quando, ids }] }].
+ */
+export function datasDesfeitas(calc) {
+  const cfg = calc.estado.config || {};
+  const apagadas = cfg.apagadasNaPlanilha || {};
+  const chaves = Object.keys(apagadas);
+  if (!chaves.length) return [];
+  const porDia = new Map();
+  for (const l of calc.validos) {
+    const k = `${l.etapa}|${l.data}`;
+    if (!porDia.has(k)) porDia.set(k, []);
+    porDia.get(k).push(l);
+  }
+  const naPlanilha = calc.estado.base?.baterias ? datasDaPlanilha(calc.estado.base) : () => null;
+  const porForno = new Map();
+  for (const chave of chaves) {
+    const [pid, etapa] = chave.split('|');
+    const p = primariaPorId[pid];
+    // com data na planilha (a versão boa voltou, ou foi digitada), vale a dela
+    if (!p || naPlanilha(pid, etapa)) continue;
+    for (const data of [].concat(apagadas[chave])) {
+      const ids = (porDia.get(`${etapa}|${data}`) || []).filter((l) => l.prims.includes(pid)).map((l) => l.id);
+      if (!ids.length) continue;
+      if (!porForno.has(p.fornoId)) porForno.set(p.fornoId, []);
+      porForno.get(p.fornoId).push({ chave, pid, lado: p.lado, p: p.p, etapa, data, quando: cfg.apagadasQuando?.[`${chave}|${data}`] || null, ids });
+    }
+  }
+  return [...porForno.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([fid, itens]) => ({ fid, itens: itens.sort((a, b) => IDX[a.etapa] - IDX[b.etapa] || a.data.localeCompare(b.data) || a.p - b.p) }));
+}
+
+/** Tira do banco as datas desfeitas escolhidas: o mapa novo, sem elas. */
+export function semAsDesfeitas(config = {}, itens = []) {
+  const tirar = new Set(itens.map((i) => `${i.chave}|${i.data}`));
+  const mapa = {};
+  for (const [chave, datas] of Object.entries(config.apagadasNaPlanilha || {})) {
+    const ficam = [].concat(datas).filter((d) => !tirar.has(`${chave}|${d}`));
+    if (ficam.length) mapa[chave] = ficam;
+  }
+  const quando = Object.fromEntries(Object.entries(config.apagadasQuando || {}).filter(([k]) => !tirar.has(k)));
+  return { apagadasNaPlanilha: mapa, apagadasQuando: quando };
+}
+
 function montarBase({ epoch, baterias, valores = 4 }) {
   const base = PRIMARIAS.map(() => new Array(N_ETAPAS).fill(null));
   base.registrada = PRIMARIAS.map(() => new Array(N_ETAPAS).fill(false));

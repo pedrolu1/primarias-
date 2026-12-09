@@ -7,7 +7,10 @@
 //     lançamento, e data que o app gravou e alguém apagou desfaz o lançamento
 //     daquela primária. O andaime (coluna K, SIM/NÃO) também: o app só escreve
 //     montagem ou desmontagem que a planilha ainda não tem, e o que está nela
-//     vale sobre os lançamentos que ela já tinha.
+//     vale sobre os lançamentos que ela já tinha. Se o arquivo volta para
+//     uma versão antiga (sumiram de uma vez as datas da última gravação), o
+//     app não trata isso como apagado: para de gravar nele e o planejador
+//     decide no painel entre regravar ou confirmar que apagou.
 //   - Curva S: o previsto vem dela; o realizado volta para ela.
 //   - RDO: o último número e o acumulado de materiais vêm dele; o RDO que o
 //     planejador fecha no painel vira a aba do dia, logo depois da última.
@@ -22,6 +25,10 @@ import { TIPOS_PASTA } from './tiposPasta.js';
 
 export const PASTA_BACKUP = '_backup_app';
 const BACKUPS_POR_ARQUIVO = 7;
+// mais datas sumidas de uma vez do que isso já não parece coisa apagada à mão
+export const LIMITE_APAGADAS = 6;
+// folga entre o "ATUALIZADO EM" da planilha (em minutos) e a hora da gravação
+const FOLGA_CARIMBO = 2 * 60 * 1000;
 
 
 const ehPlanilha = (n) => /\.(xlsx|xlsm)$/i.test(n) && !n.startsWith('~$') && !n.startsWith('.');
@@ -137,6 +144,9 @@ export function assinatura(tipo, calc) {
   let texto = '';
   if (tipo === 'gestao') {
     texto = e.lancamentos.filter((l) => l.status === 'valido').map((l) => `${l.id}:${l.data}`).sort().join('|');
+    // trazer de volta uma data desfeita pela planilha também pede gravação
+    const apagadas = e.config?.apagadasNaPlanilha || {};
+    texto += `#${Object.keys(apagadas).sort().map((k) => `${k}:${[].concat(apagadas[k]).sort().join(',')}`).join('|')}`;
   } else if (tipo === 'curva') {
     const bat = contratoAtivo().bateria;
     texto = `${inicioDaSemana(hoje())}|${FORNOS.filter((f) => f.bateria === bat && calc.fornos[f.id].concluidoEm).map((f) => `${f.id}:${calc.fornos[f.id].concluidoEm}`).join('|')}`;
@@ -170,13 +180,13 @@ export function lancamentosJaGravados(calc, m = {}) {
 /**
  * Datas que o app gravou na Gestão Visual e alguém apagou à mão: o lançamento
  * daquela primária e etapa deixa de contar. Devolve o mapa completo para o
- * banco e quantas são novas.
+ * banco, quantas são novas e quais (novas: { pid, etapa, data, id }).
  */
 export function apagadasNaPlanilha(calc, nova, presentes, gravados) {
   const naPlanilha = datasDaPlanilha(nova);
   const bat = contratoAtivo().bateria;
   const mapa = Object.fromEntries(Object.entries(calc.estado.config?.apagadasNaPlanilha || {}).map(([k, v]) => [k, [].concat(v)]));
-  let n = 0;
+  const novas = [];
   for (const l of calc.validos) {
     if (!gravados.has(l.id) || !ETAPAS_DA_PLANILHA.includes(l.etapa)) continue;
     for (const pid of l.prims) {
@@ -184,21 +194,65 @@ export function apagadasNaPlanilha(calc, nova, presentes, gravados) {
       const chave = `${pid}|${l.etapa}`;
       if ((mapa[chave] ||= []).includes(l.data)) continue;
       mapa[chave].push(l.data);
-      n++;
+      novas.push({ pid, etapa: l.etapa, data: l.data, id: l.id });
     }
   }
-  return { mapa, n };
+  return { mapa, n: novas.length, novas };
+}
+
+/** Junta datas desfeitas ao que o banco já tem, com o momento em que saíram. */
+export function juntarApagadas(config = {}, novas = [], agora = Date.now()) {
+  const mapa = Object.fromEntries(Object.entries(config.apagadasNaPlanilha || {}).map(([k, v]) => [k, [].concat(v)]));
+  const quando = { ...(config.apagadasQuando || {}) };
+  for (const a of novas) {
+    const chave = `${a.pid}|${a.etapa}`;
+    if (!(mapa[chave] ||= []).includes(a.data)) mapa[chave].push(a.data);
+    quando[`${chave}|${a.data}`] ||= agora;
+  }
+  return { apagadasNaPlanilha: mapa, apagadasQuando: quando };
+}
+
+/**
+ * A Gestão Visual voltou para uma versão de antes da última gravação do app?
+ * Sinais: o "ATUALIZADO EM" do mapa (que só o app escreve) é de antes dessa
+ * gravação, ou sumiram de uma vez mais datas do que alguém apaga à mão.
+ */
+export function planilhaVoltou(apagadas, atualizadaEm, m = {}) {
+  if (!apagadas.n) return false;
+  if (atualizadaEm && m.gravadoEm && atualizadaEm < m.gravadoEm - FOLGA_CARIMBO) return true;
+  return apagadas.n > LIMITE_APAGADAS;
+}
+
+/**
+ * O que o arquivo antigo de fato tem: sai da lista do que foi gravado o que
+ * sumiu e tudo o que foi lançado depois disso (foi gravado depois e se perdeu
+ * junto, inclusive o andaime, que não tem data na planilha).
+ */
+export function gravadosDaVersaoAntiga(calc, gravados, novas) {
+  const ids = new Set(novas.map((a) => a.id));
+  const tempos = calc.validos.filter((l) => ids.has(l.id) && l.criadoEmLocal).map((l) => l.criadoEmLocal);
+  const desde = tempos.length ? Math.min(...tempos) : Infinity;
+  const porId = new Map(calc.validos.map((l) => [l.id, l]));
+  return [...gravados].filter((id) => !ids.has(id) && !((porId.get(id)?.criadoEmLocal || 0) >= desde)).sort();
 }
 
 /** Traz para o app o que a planilha tem. Devolve um texto do que mudou, ou null. */
 async function importar(tipo, bytes, calc, acoes, arquivo, m = {}) {
   if (tipo === 'gestao') {
-    const { presentes, ...nova } = P.lerBaseDaGestaoVisual(bytes);
+    const { presentes, atualizadaEm, ...nova } = P.lerBaseDaGestaoVisual(bytes);
     const textos = [];
-    const gravados = lancamentosJaGravados(calc, m);
+    let gravados = lancamentosJaGravados(calc, m);
     const apagadas = apagadasNaPlanilha(calc, nova, presentes, gravados);
-    if (apagadas.n) {
-      await acoes.salvarConfig({ apagadasNaPlanilha: apagadas.mapa });
+    // a leitura nova substitui a anterior: se o arquivo foi consertado, o aviso some
+    delete m.voltou;
+    if (planilhaVoltou(apagadas, atualizadaEm, m)) {
+      // versão antiga: nada vira "apagado"; o app para de gravar nela até o
+      // planejador decidir (regravar ou confirmar que apagou)
+      gravados = new Set(gravadosDaVersaoAntiga(calc, gravados, apagadas.novas));
+      m.voltou = { n: apagadas.n, novas: apagadas.novas, gravados: [...gravados], atualizadaEm: atualizadaEm || null, em: Date.now() };
+      textos.push(`o arquivo parece uma versão antiga: ${apagadas.n} datas que o app tinha gravado sumiram`);
+    } else if (apagadas.n) {
+      await acoes.salvarConfig(juntarApagadas(calc.estado.config, apagadas.novas));
       textos.push(`${apagadas.n} ${apagadas.n === 1 ? 'data apagada' : 'datas apagadas'} na planilha também ${apagadas.n === 1 ? 'saiu' : 'saíram'} do app`);
     }
     // montagens e desmontagens de andaime que a planilha já tem: sobre elas
@@ -214,6 +268,9 @@ async function importar(tipo, bytes, calc, acoes, arquivo, m = {}) {
   }
   if (tipo === 'curva') {
     const semanas = P.lerCurvaS(bytes);
+    // o realizado é do app: se o arquivo não tem o que o app gravaria (uma
+    // versão antiga de volta, por exemplo), ele grava de novo
+    if (P.atualizarCurvaS(bytes, calc).resumo.diferentes) delete m.assinatura;
     if (calc.estado.config?.curva && mesmo(semanasDaPlanilha(calc), semanas)) return null;
     await acoes.salvarConfig({ curva: { semanas, arquivo, importadoEm: Date.now() } });
     return 'previsto da Curva S atualizado';
@@ -413,6 +470,10 @@ export async function sincronizarPasta(dir, obterCalc, acoes, meta = {}, { forca
     if (!TIPOS_PASTA[tipo].auto || relatorio[tipo].erro) continue;
     const m = novaMeta[arq.caminho];
     const r = relatorio[tipo];
+    if (tipo === 'gestao' && m.voltou) {
+      r.aviso = 'parei de gravar: o arquivo parece uma versão antiga e espera a sua decisão';
+      continue;
+    }
     const sig = assinatura(tipo, calc);
     if (sig === m.assinatura && !forcar) continue;
     // checklist sem aprovado novo: nada a gravar, nem espera o intervalo

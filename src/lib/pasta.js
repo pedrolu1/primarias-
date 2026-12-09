@@ -3,7 +3,7 @@
 // as planilhas: o que mudou nelas vem para o app e o que mudou no app vai
 // para elas (no máximo a cada 10 minutos por arquivo, ou na hora pelo botão).
 import { lerValor, guardarValor } from './modelos.js';
-import { salvarBase, salvarConfig, lerFotos } from './banco.js';
+import { salvarBase, salvarConfig, substituirConfig, lerFotos } from './banco.js';
 import { fotoParaPlanilha } from './fotos.js';
 import { TIPOS_PASTA } from './tiposPasta.js';
 
@@ -187,7 +187,70 @@ async function fotosDoChecklist(fid) {
 }
 
 /** O que a sincronização usa do banco. */
-const acoes = { salvarBase, salvarConfig, fotosDoChecklist };
+const acoes = { salvarBase, salvarConfig, substituirConfig, fotosDoChecklist };
+
+/**
+ * A Gestão Visual da pasta voltou para uma versão antiga e espera a decisão
+ * do planejador: { caminho, n, novas, ... } ou null.
+ */
+export function planilhaQueVoltou() {
+  const caminho = estado.achados?.gestao?.caminho;
+  const v = caminho && meta[caminho]?.voltou;
+  return v ? { caminho, ...v } : null;
+}
+
+/** Uma rodada em andamento grava a lista dela por cima: espera terminar antes de mexer. */
+async function esperarRodada(limite = 60000) {
+  for (let t = 0; t < limite && estado.rodando; t += 200) await new Promise((ok) => setTimeout(ok, 200));
+}
+
+/** Espera o cálculo do app mostrar a mudança que acabou de ir para o banco. */
+async function esperarCalc(pronto, limite = 5000) {
+  for (let t = 0; t < limite && !pronto(obterCalc?.()); t += 200) await new Promise((ok) => setTimeout(ok, 200));
+}
+
+/**
+ * Decisão sobre a versão antiga: 'regravar' devolve à planilha as datas que
+ * sumiram (e o que foi lançado depois); 'apaguei' confirma que foram apagadas
+ * à mão, e esses lançamentos deixam de contar.
+ */
+export async function decidirPlanilhaVoltou(escolha) {
+  await esperarRodada();
+  const v = planilhaQueVoltou();
+  if (!v) return;
+  const m = meta[v.caminho];
+  if (escolha === 'regravar') {
+    // o arquivo não tem o que sumiu: tudo isso volta para ele
+    m.gravados = v.gravados;
+    delete m.assinatura;
+  } else {
+    const { juntarApagadas } = await sincronia();
+    const mudancas = juntarApagadas(obterCalc().estado.config, v.novas);
+    salvarConfig(mudancas);
+    const chaves = Object.keys(mudancas.apagadasQuando);
+    await esperarCalc((c) => chaves.every((k) => c?.estado.config?.apagadasQuando?.[k]));
+  }
+  delete m.voltou;
+  await guardarValor(CHAVE_META, meta);
+  avisar();
+  await sincronizar({ forcar: escolha === 'regravar' });
+}
+
+/**
+ * Datas desfeitas pela planilha que voltaram a contar (tela Configuração):
+ * saem da lista do que já está na Gestão Visual, para a próxima leitura não
+ * desfazer de novo antes de o app regravar, e a pasta grava em seguida.
+ */
+export async function regravarDesfeitas(ids, pronto) {
+  const tirar = new Set(ids);
+  await esperarRodada();
+  for (const m of Object.values(meta)) if (Array.isArray(m.gravados)) m.gravados = m.gravados.filter((id) => !tirar.has(id));
+  await guardarValor(CHAVE_META, meta);
+  if (!estado.pasta || estado.permissao !== 'granted') return false;
+  await esperarCalc(pronto);
+  await sincronizar();
+  return true;
+}
 
 /** Grava um tipo na pasta agora (botões da tela). Devolve o resultado ou lança erro com o motivo. */
 export async function gravarNaPasta(tipo, calc, opcoes = {}) {
@@ -206,6 +269,8 @@ export async function gravarNaPasta(tipo, calc, opcoes = {}) {
   await registrarGravacao(r, calc, acoes);
   if (r?.bytes) {
     meta[arq.caminho] = { ...(meta[arq.caminho] || {}), escrito: r.modificado, gravadoEm: Date.now(), ...(r.gravados ? { gravados: r.gravados } : {}) };
+    // gravar a Gestão Visual pelo botão é o mesmo que escolher "regravar"
+    delete meta[arq.caminho].voltou;
     await guardarValor(CHAVE_META, meta);
     estado.relatorio = { ...estado.relatorio, [tipo]: { arquivo: arq.nome, caminho: arq.caminho, gravou: r.texto, quando: Date.now() } };
     avisar();

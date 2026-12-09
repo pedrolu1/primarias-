@@ -1,8 +1,9 @@
 // Cartão da pasta primarias (Documentos) e o indicador no topo do painel.
 import { el } from '../base/dom.js';
 import { ic } from '../lib/icones.js';
-import { estadoPasta, pastaSuportada, pastaDesligada, escolherPasta, reconectarPasta, esquecerPasta, sincronizar } from '../lib/pasta.js';
+import { estadoPasta, pastaSuportada, pastaDesligada, escolherPasta, reconectarPasta, esquecerPasta, sincronizar, planilhaQueVoltou, decidirPlanilhaVoltou } from '../lib/pasta.js';
 import { TIPOS_PASTA } from '../lib/tiposPasta.js';
+import { primariaPorId } from '../data/obra.js';
 
 const hora = (t) => (t ? new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '');
 
@@ -55,6 +56,37 @@ function avisosDaBusca(e) {
   return linhas.length ? el('div', { class: 'pilha', style: { gap: '6px' } }, linhas.map((t) => el('p', { class: 'fraco', style: { fontSize: '12.5px' } }, t))) : null;
 }
 
+let decidindo = false;
+
+/**
+ * A Gestão Visual voltou para uma versão antiga: o app não aplicou nada e
+ * espera o planejador escolher entre regravar as datas ou confirmar que apagou.
+ */
+function avisoVersaoAntiga() {
+  const v = planilhaQueVoltou();
+  if (!v) return null;
+  const fornos = [...new Set(v.novas.map((a) => primariaPorId[a.pid]?.fornoId).filter(Boolean))].sort().map((f) => f.replace('-', ' '));
+  const lista = fornos.length > 8 ? `${fornos.slice(0, 8).join(', ')} e mais ${fornos.length - 8}` : fornos.join(', ');
+  const decidir = async (escolha) => {
+    if (decidindo) return;
+    if (escolha === 'apaguei' && !confirm(`Confirmar que você apagou essas ${v.n} datas de propósito?\n\nOs lançamentos delas deixam de contar no app. Se mudar de ideia, dá para trazer de volta na Configuração.`)) return;
+    decidindo = true;
+    try {
+      await decidirPlanilhaVoltou(escolha);
+    } finally {
+      decidindo = false;
+    }
+  };
+  return el('div', { class: 'versao-antiga', role: 'alert' }, [
+    el('strong', {}, 'A Gestão Visual parece ter voltado para uma versão antiga'),
+    el('p', {}, `Sumiram de uma vez ${v.n} datas que o app já tinha gravado nela (${lista}). Isso costuma acontecer quando o OneDrive traz de volta uma versão antiga ou quando uma cópia antiga é salva por cima. O app não tirou nada dos números e parou de gravar nesse arquivo até você decidir.`),
+    el('div', { class: 'toolbar' }, [
+      el('button', { class: 'btn btn-primary btn-sm', type: 'button', disabled: decidindo, onclick: () => decidir('regravar') }, 'Regravar as datas na planilha'),
+      el('button', { class: 'btn btn-ghost btn-sm', type: 'button', disabled: decidindo, onclick: () => decidir('apaguei') }, 'Fui eu que apaguei')
+    ])
+  ]);
+}
+
 export function cartaoPasta() {
   const e = estadoPasta();
   const topo = (texto, acoes = []) => [
@@ -101,6 +133,7 @@ export function cartaoPasta() {
       botao('Desconectar', () => confirm('Desconectar a pasta? Os arquivos ficam como estão.') && esquecerPasta(), 'btn-ghost')
     ]),
     erro,
+    avisoVersaoAntiga(),
     el('div', { class: 'pasta-lista' }, Object.keys(TIPOS_PASTA).map((t) => linhaArquivo(t, e))),
     avisosDaBusca(e)
   ]);
@@ -116,7 +149,7 @@ export function chipPasta(ir) {
       return;
     }
     no.style.display = '';
-    const erro = e.erro || Object.values(e.relatorio).some((r) => r.erro);
+    const erro = e.erro || Object.values(e.relatorio).some((r) => r.erro) || planilhaQueVoltou();
     const [classe, texto, titulo] = e.permissao !== 'granted'
       ? ['offline', 'Pasta: reconectar', 'Clique para reconectar a pasta primarias.']
       : e.rodando

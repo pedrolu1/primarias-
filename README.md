@@ -54,6 +54,14 @@ fornos da coqueria. Publicado em https://reframax-primarias.netlify.app (site
   montagens e desmontagens que ela já tinha, e o app só escreve na coluna K o
   que foi lançado depois da última gravação. Mudar o K mexe só no andaime do
   mapa; as datas do RDO e da produção continuam as dos lançamentos.
+- **Planilha que volta no tempo:** se a Gestão Visual volta para uma versão de
+  antes da última gravação do app (o "ATUALIZADO EM" do mapa é mais velho que
+  essa gravação) ou perde de uma vez mais de 6 datas que o app gravou, nada
+  vira "apagado". O app para de gravar no arquivo e pergunta no cartão da
+  pasta (Documentos): "Regravar as datas na planilha" ou "Fui eu que apaguei".
+  Na Configuração, o cartão "Datas que a planilha desfez" lista por forno os
+  lançamentos desfeitos e traz de volta os marcados, regravando na planilha.
+  Na Curva S, se o realizado do arquivo não é o do app, o app grava de novo.
 - **Sem internet:** o que for lançado (fotos inclusive) fica no aparelho e sobe
   sozinho quando a rede volta. O aviso no topo mostra "Sem internet", "Enviando"
   ou "Em dia".
