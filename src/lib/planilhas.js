@@ -302,7 +302,12 @@ const carimbo = (agora) => `${doisDigitos(agora.getDate())}/${doisDigitos(agora.
 // L/M demolição início/fim · O/P instalação início/fim · R/S revestimento
 // início/fim. A coluna W (medição) não é tocada.
 // ---------------------------------------------------------------------------
-export function atualizarGestaoVisual(bytes, calc, { agora = new Date(), baterias = [contratoAtivo().bateria] } = {}) {
+/**
+ * jaNaPlanilha: lançamentos que já estavam na última gravação. O andaime
+ * (coluna K) só é escrito para montagem ou desmontagem mais nova que ela, para
+ * não desfazer o SIM/NÃO que alguém mudou à mão. Sem a lista, escreve todos.
+ */
+export function atualizarGestaoVisual(bytes, calc, { agora = new Date(), baterias = [contratoAtivo().bateria], jaNaPlanilha = null } = {}) {
   const pacote = abrirPacote(bytes);
   const bd = abrirAba(pacote, 'Banco de Dados');
   if (!bd) throw new Error('Não achei a aba "Banco de Dados". Confira se é a planilha de Gestão Visual.');
@@ -353,7 +358,6 @@ export function atualizarGestaoVisual(bytes, calc, { agora = new Date(), bateria
     resumo.linhas++;
     vistas.add(id);
     const f = calc.feitas[p.idx];
-    const q = calc.quem[p.idx];
     const antes = resumo.celulas;
     par(r, 'L', 'M', f[IDX.demolicao]);
     par(r, 'O', 'P', f[IDX.assentamento]);
@@ -361,9 +365,10 @@ export function atualizarGestaoVisual(bytes, calc, { agora = new Date(), bateria
     par(r, 'R', 'S', f[IDX.massa1200]);
     const iniRev = f[IDX.injetbar] || f[IDX.massa1200];
     if (iniRev && vazia(`R${r}`)) ajustar(`R${r}`, { data: iniRev });
-    // andaime: só o que foi lançado no app (a planilha sabe o resto)
-    if (q[IDX.desmontagem]) ajustar(`K${r}`, 'NÃO');
-    else if (q[IDX.andaime] && !f[IDX.desmontagem]) ajustar(`K${r}`, 'SIM');
+    // andaime: o último lançamento de montagem ou desmontagem, se a planilha
+    // ainda não o tem (a planilha sabe o resto)
+    const u = calc.ultimoAndaime?.[p.idx];
+    if (u && !jaNaPlanilha?.has(u.id)) ajustar(`K${r}`, u.etapa === 'desmontagem' ? 'NÃO' : 'SIM');
     // a medição (coluna W) fica com a equipe: só entra quando o forno é medido
     if (resumo.celulas > antes) resumo.primarias++;
   }
@@ -396,8 +401,10 @@ export function atualizarCurvaS(bytes, calc, { agora = new Date(), dataHoje = ho
   const { aba } = bd;
   const bat = contratoAtivo().bateria;
   const fechados = FORNOS.filter((f) => f.bateria === bat && calc.fornos[f.id].concluidoEm).map((f) => calc.fornos[f.id].concluidoEm);
-  const resumo = { semanas: 0, realizado: 0, celulas: 0 };
+  // diferentes: células do realizado com outro valor (não só outro formato do Excel)
+  const resumo = { semanas: 0, realizado: 0, celulas: 0, diferentes: 0 };
   const usadas = new Set();
+  const vazio = (v) => v === null || v === undefined || v === '';
   for (const r of aba.linhas()) {
     if (r < 2) continue;
     const texto = aba.valor(`E${r}`);
@@ -415,7 +422,10 @@ export function atualizarCurvaS(bytes, calc, { agora = new Date(), dataHoje = ho
       usadas.add(seg);
       resumo.realizado += valor;
     }
-    if (!aba.temFormula(`U${r}`) && aba.definir(`U${r}`, valor)) resumo.celulas++;
+    if (aba.temFormula(`U${r}`)) continue;
+    const antes = aba.valor(`U${r}`);
+    if (vazio(antes) ? valor != null : Number(antes) !== valor) resumo.diferentes++;
+    if (aba.definir(`U${r}`, valor)) resumo.celulas++;
   }
   pacote.gravar(bd.caminho, aba.toString());
   const at = abrirAba(pacote, 'Atualização');
@@ -812,19 +822,41 @@ export function lerBaseDaGestaoVisual(bytes, { epoch = '2025-09-01' } = {}) {
     if (!primariaPorId[id]) continue;
     const v = [dias(`M${r}`), dias(`P${r}`), dias(`R${r}`), dias(`S${r}`)];
     for (const n of v) if (n >= 0) ultima = somarDias(epoch, n) > ultima ? somarDias(epoch, n) : ultima;
-    const k = String(aba.valor(`K${r}`) || '').trim().toUpperCase();
-    porId.set(id, [...v, k === 'SIM' ? 1 : 0]);
+    // andaime (coluna K): 1 = SIM, 0 = NÃO, -1 = vazio (a planilha não diz)
+    const k = normal(String(aba.valor(`K${r}`) ?? ''));
+    porId.set(id, [...v, k === 'sim' ? 1 : k === 'nao' ? 0 : -1]);
   }
   const baterias = {};
   let faltando = 0;
   for (const p of PRIMARIAS) {
     const v = porId.get(p.id);
     if (!v) faltando++;
-    (baterias[p.bateria] ||= []).push(...(v || [-1, -1, -1, -1, 0]));
+    (baterias[p.bateria] ||= []).push(...(v || [-1, -1, -1, -1, -1]));
   }
   if (porId.size < PRIMARIAS.length / 2) throw new Error('A aba "Banco de Dados" não tem as primárias esperadas.');
-  // presentes: primárias com linha na aba (para saber o que foi apagado); não vai para o banco
-  return { epoch, valores: 5, baterias, ate: ultima, faltando, presentes: new Set(porId.keys()) };
+  // presentes: primárias com linha na aba (para saber o que foi apagado) e
+  // atualizadaEm: o "ATUALIZADO EM" do mapa; os dois não vão para o banco.
+  // formato 2: coluna K vazia vem como -1 (antes vinha igual ao NÃO)
+  return { epoch, valores: 5, formato: 2, baterias, ate: ultima, faltando, presentes: new Set(porId.keys()), atualizadaEm: atualizadaEm(pacote, contratoAtivo().bateria) };
+}
+
+/**
+ * Quando o app gravou a Gestão Visual pela última vez: o "ATUALIZADO EM" do
+ * mapa da bateria (data em W27, hora em Y27), que só o app escreve. Um valor
+ * de antes da última gravação quer dizer que o arquivo voltou para uma versão
+ * antiga. Sem a hora, vale o fim do dia. null se a planilha não diz.
+ */
+function atualizadaEm(pacote, bat) {
+  const vis = abrirAba(pacote, `Visual - Bat. ${bat}`);
+  if (!vis) return null;
+  const { aba } = vis;
+  const rotulo = aba.valor('W26');
+  const dia = aba.valor('W27');
+  if (typeof rotulo !== 'string' || !/ATUALIZADO/i.test(rotulo) || typeof dia !== 'number' || dia < 40000 || aba.temFormula('W27')) return null;
+  const [a, m, d] = dataDoSerial(dia).split('-').map(Number);
+  const h = aba.valor('Y27');
+  const minutos = typeof h === 'number' && h >= 0 && h < 1 && !aba.temFormula('Y27') ? Math.round(h * 1440) : 1439;
+  return new Date(a, m - 1, d, 0, minutos).getTime();
 }
 
 // ---------------------------------------------------------------------------

@@ -134,6 +134,10 @@ export function salvarDesvio(data, desvio) {
 export function salvarConfig(mudancas) {
   semEsperar(setDoc(doc(db, 'prim_config', 'geral'), mudancas, { merge: true }), 'a configuração');
 }
+/** Troca campos inteiros (um mapa com chaves a menos, por exemplo), sem mesclar. */
+export function substituirConfig(mudancas) {
+  semEsperar(setDoc(doc(db, 'prim_config', 'geral'), mudancas, { mergeFields: Object.keys(mudancas) }), 'a configuração');
+}
 export function salvarBase(base) {
   return setDoc(doc(db, 'prim_config', 'base'), { ...base, atualizadoEm: serverTimestamp() });
 }

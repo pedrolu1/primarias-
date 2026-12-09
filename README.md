@@ -23,6 +23,15 @@ fornos da coqueria. Publicado em https://reframax-primarias.netlify.app (site
   coluna "SOPRAGEM DOS FORNOS"), Checklists (aprovar ou devolver as fotos; o número segue
   a sequência da medição), Documentos, Lançamentos, Correções, Desvios, Usuários
   e Configuração.
+- **Meta do período (Visão geral):** o BM em andamento, a meta em primárias
+  (fornos da Curva S × 6), as revestidas (massa 1200) no período, o percentual
+  de atendimento e a projeção pelo ritmo das últimas 3 semanas, por dia útil:
+  quantas primárias saem até o fim do período, quando a meta é batida e quando
+  a bateria termina, comparado ao fim previsto na Curva S. O botão "Simular
+  meta" deixa testar outra meta (só na tela, não fica salva) e compara o ritmo
+  necessário com o ritmo atual, a média do contrato e o melhor ritmo já feito
+  (a melhor sequência de 3 semanas, que vale como capacidade comprovada), além
+  da frente liberada (primárias instaladas esperando revestimento).
 - **Documentos:** PDF do mapa, da Curva S, do espelho da medição e do checklist
   com as fotos (por forno ou o BM inteiro), e as planilhas de controle
   preenchidas pelo app: Gestão Visual, Curva S, RDO e Resumo da medição. O app
@@ -40,7 +49,19 @@ fornos da coqueria. Publicado em https://reframax-primarias.netlify.app (site
 - **A planilha manda:** na Gestão Visual, data digitada à mão nas colunas de
   demolição, instalação e revestimento vale sobre o lançamento do app, e o app
   só preenche célula vazia, sem escrever por cima. Data que o app gravou e
-  alguém apagou na planilha desfaz o lançamento daquela primária no app.
+  alguém apagou na planilha desfaz o lançamento daquela primária no app. O
+  andaime (coluna K, SIM/NÃO) também: o que está na planilha vale sobre as
+  montagens e desmontagens que ela já tinha, e o app só escreve na coluna K o
+  que foi lançado depois da última gravação. Mudar o K mexe só no andaime do
+  mapa; as datas do RDO e da produção continuam as dos lançamentos.
+- **Planilha que volta no tempo:** se a Gestão Visual volta para uma versão de
+  antes da última gravação do app (o "ATUALIZADO EM" do mapa é mais velho que
+  essa gravação) ou perde de uma vez mais de 6 datas que o app gravou, nada
+  vira "apagado". O app para de gravar no arquivo e pergunta no cartão da
+  pasta (Documentos): "Regravar as datas na planilha" ou "Fui eu que apaguei".
+  Na Configuração, o cartão "Datas que a planilha desfez" lista por forno os
+  lançamentos desfeitos e traz de volta os marcados, regravando na planilha.
+  Na Curva S, se o realizado do arquivo não é o do app, o app grava de novo.
 - **Sem internet:** o que for lançado (fotos inclusive) fica no aparelho e sobe
   sozinho quando a rede volta. O aviso no topo mostra "Sem internet", "Enviando"
   ou "Em dia".

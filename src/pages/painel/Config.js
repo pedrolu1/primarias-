@@ -3,13 +3,93 @@
 import { el } from '../../base/dom.js';
 import { ETAPAS, MATERIAIS, EFETIVO_MODELO, CONTRATOS, NIVEL_NOME, RDO_ULTIMO } from '../../data/obra.js';
 import { SEED_ATE } from '../../data/seed.js';
-import { pesosNormalizados, rdoUltimo } from '../../lib/calculo.js';
-import { salvarConfig, salvarBase } from '../../lib/banco.js';
+import { pesosNormalizados, rdoUltimo, datasDesfeitas, semAsDesfeitas } from '../../lib/calculo.js';
+import { salvarConfig, salvarBase, substituirConfig } from '../../lib/banco.js';
 import { guardarModelo } from '../../lib/modelos.js';
-import { completa } from '../../lib/datas.js';
+import { regravarDesfeitas } from '../../lib/pasta.js';
+import { completa, curta } from '../../lib/datas.js';
 import { toast } from '../../base/toast.js';
 
 let importando = false;
+// fornos desmarcados no cartão das datas desfeitas (começam todos marcados)
+const desmarcados = new Set();
+let trazendo = false;
+
+/**
+ * Datas que a Gestão Visual desfez: lançamentos cujas datas sumiram da
+ * planilha depois de o app gravar. O planejador marca o que volta a contar
+ * (e é regravado na planilha) e deixa de fora o que apagou de propósito.
+ */
+function cartaoDesfeitas(calc, pode, redesenhar) {
+  const fornos = datasDesfeitas(calc);
+  if (!fornos.length) return null;
+  const marcados = fornos.filter((f) => !desmarcados.has(f.fid));
+  const total = (lista) => lista.reduce((n, f) => n + f.itens.length, 0);
+  const etapa = (id) => ETAPAS.find((e) => e.id === id)?.curto || id;
+  const resumo = (itens) => {
+    const grupos = new Map();
+    for (const i of itens) {
+      const k = `${i.etapa}|${i.data}`;
+      grupos.set(k, (grupos.get(k) || 0) + 1);
+    }
+    return [...grupos.entries()].map(([k, n]) => {
+      const [e, d] = k.split('|');
+      return `${etapa(e)} ${curta(d)} (${n} ${n === 1 ? 'primária' : 'primárias'})`;
+    }).join(' · ');
+  };
+  const quando = (itens) => {
+    const t = Math.max(0, ...itens.map((i) => i.quando || 0));
+    return t ? `saiu do app em ${new Date(t).toLocaleDateString('pt-BR')}` : '';
+  };
+  const trazer = async () => {
+    const itens = marcados.flatMap((f) => f.itens);
+    if (!itens.length || trazendo) return;
+    if (!confirm(`Trazer de volta ${itens.length} ${itens.length === 1 ? 'data' : 'datas'} de ${marcados.length} ${marcados.length === 1 ? 'forno' : 'fornos'}?\n\nOs lançamentos voltam a contar no app e as datas são gravadas de novo na Gestão Visual, nas células vazias.`)) return;
+    trazendo = true;
+    redesenhar();
+    try {
+      const mudancas = semAsDesfeitas(calc.estado.config, itens);
+      substituirConfig(mudancas);
+      const pronto = (c) => !itens.some((i) => [].concat(c?.estado.config?.apagadasNaPlanilha?.[i.chave] || []).includes(i.data));
+      const gravou = await regravarDesfeitas(itens.flatMap((i) => i.ids), pronto);
+      toast(gravou ? 'Pronto. As datas voltaram para o app e estão sendo gravadas na Gestão Visual.' : 'As datas voltaram para o app. Elas vão para a Gestão Visual quando o painel abrir com a pasta conectada.', 'ok', 7000);
+    } finally {
+      trazendo = false;
+      redesenhar();
+    }
+  };
+  return el('section', { class: 'cartao' }, [
+    el('div', { class: 'cartao-topo' }, [el('div', {}, [
+      el('h3', {}, 'Datas que a planilha desfez'),
+      el('p', {}, `São ${total(fornos)} datas de lançamentos que o app gravou na Gestão Visual e depois sumiram dela. Por isso o app parou de contar esses lançamentos. Marque o que deve voltar: o app volta a contar e grava as datas de novo na planilha. Desmarque o que você apagou de propósito.`)
+    ])]),
+    el('div', { class: 'desfeitas-lista' }, fornos.map((f) => el('label', { class: 'desfeita' }, [
+      el('input', {
+        type: 'checkbox', checked: !desmarcados.has(f.fid), disabled: !pode || trazendo,
+        onchange: (ev) => {
+          if (ev.target.checked) desmarcados.delete(f.fid);
+          else desmarcados.add(f.fid);
+          redesenhar();
+        }
+      }),
+      el('span', {}, [
+        el('strong', {}, f.fid.replace('-', ' ')),
+        el('small', {}, [resumo(f.itens), quando(f.itens)].filter(Boolean).join(' · '))
+      ])
+    ]))),
+    pode ? el('div', { class: 'toolbar' }, [
+      el('button', { class: 'btn btn-primary btn-sm', type: 'button', disabled: trazendo || !marcados.length, onclick: trazer }, trazendo ? 'Trazendo de volta…' : `Trazer de volta (${total(marcados)} ${total(marcados) === 1 ? 'data' : 'datas'})`),
+      el('button', {
+        class: 'btn btn-ghost btn-sm', type: 'button', disabled: trazendo,
+        onclick: () => {
+          if (desmarcados.size) desmarcados.clear();
+          else fornos.forEach((f) => desmarcados.add(f.fid));
+          redesenhar();
+        }
+      }, desmarcados.size ? 'Marcar todos' : 'Desmarcar todos')
+    ]) : null
+  ]);
+}
 
 export function paginaConfig(ctx) {
   const { calc, leitura } = ctx;
@@ -32,7 +112,9 @@ export function paginaConfig(ctx) {
         try {
           const { lerBaseDaGestaoVisual } = await import('../../lib/planilhas.js');
           const nova = lerBaseDaGestaoVisual(new Uint8Array(await arq.arrayBuffer()));
-          delete nova.presentes; // só serve para a sincronização da pasta
+          // só servem para a sincronização da pasta
+          delete nova.presentes;
+          delete nova.atualizadaEm;
           if (!confirm(`Atualizar a base com "${arq.name}"?\n\nDados até ${completa(nova.ate)}${nova.faltando ? `; ${nova.faltando} primárias não estão na planilha e ficam pendentes` : ''}. As datas da planilha valem; os lançamentos do app preenchem o que ela não tem.`)) return;
           await salvarBase({ ...nova, fonte: arq.name, importadoEm: Date.now() });
           await guardarModelo('gestao-visual', arq);
@@ -55,6 +137,7 @@ export function paginaConfig(ctx) {
   ]);
 
   return [
+    cartaoDesfeitas(calc, pode, redesenhar),
     el('div', { class: 'painel-grade' }, [
       el('section', { class: 'cartao' }, [
         el('div', { class: 'cartao-topo' }, [el('div', {}, [el('h3', {}, 'Previsto e numeração'), el('p', {}, 'O previsto de cada semana vem da planilha da Curva S (sincronizada pela pasta). A numeração do RDO continua a da planilha; ajuste aqui só se precisar.')])]),

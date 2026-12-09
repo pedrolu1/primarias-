@@ -19,6 +19,7 @@ export const removerOcorrencia = (id) => b.removerOcorrencia(id);
 export const salvarRdo = (data, mudancas) => b.salvarRdo(data, mudancas);
 export const salvarDesvio = (data, desvio) => b.salvarDesvio(data, desvio);
 export const salvarConfig = (mudancas) => b.salvarConfig(mudancas);
+export const substituirConfig = (mudancas) => b.substituirConfig(mudancas);
 export const salvarBase = (base) => b.salvarBase(base);
 export const assinarFotos = (fornoId, cb) => b.assinarFotos(fornoId, cb);
 export const lerFotos = (fornoId) => b.lerFotos(fornoId);

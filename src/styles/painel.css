@@ -20,6 +20,39 @@ button.indicador:hover { background: var(--bg-3); }
 .indicador .barra i { display: block; height: 100%; background: var(--accent-grad); transition: width 1s var(--ease-out); }
 .indicador.alerta .num { color: var(--warn-500); }
 .indicador.bom .num { color: var(--ok-500); }
+.indicador .num-texto { font-size: 22px; color: var(--text-2); }
+.indicadores.quatro { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 640px) { .indicadores.quatro { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.projecao { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 14px; line-height: 1.45; color: var(--text-1); }
+.projecao strong { color: var(--text-0); }
+.projecao-nota { font-size: 12.5px; color: var(--text-2); }
+.simulador { display: grid; gap: 12px; padding: 16px; border-radius: var(--r-md); background: var(--bg-1); border: 1px solid var(--border-soft); }
+.simulador[hidden], .simulador [hidden] { display: none; }
+.simulador-campo { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.simulador-campo label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; color: var(--text-2); }
+.simulador-entrada { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-weight: 500; }
+.simulador-entrada .input { width: 120px; font-size: 18px; font-weight: 700; }
+.simulador-fornos { color: var(--text-2); }
+.simulador-resultado { display: grid; gap: 12px; }
+.avaliacao { font-size: 14px; line-height: 1.45; padding: 12px 14px; border-radius: var(--r-md); border: 1px solid var(--border-soft); color: var(--text-0); }
+.avaliacao.ok { border-color: rgba(74, 222, 128, 0.45); background: rgba(74, 222, 128, 0.08); }
+.avaliacao.alerta { border-color: rgba(255, 204, 77, 0.45); background: rgba(255, 204, 77, 0.08); }
+.avaliacao.ruim { border-color: rgba(239, 68, 68, 0.5); background: rgba(239, 68, 68, 0.1); }
+.frente-livre { font-size: 14px; line-height: 1.45; color: var(--text-1); }
+.frente-livre strong { color: var(--text-0); }
+.tabela-ritmos td small { display: block; font-size: 12px; color: var(--text-2); font-weight: 400; }
+.tabela-ritmos .linha-necessaria td { background: var(--bg-3); }
+@media (max-width: 640px) {
+  .tabela-ritmos thead { display: none; }
+  .tabela-ritmos, .tabela-ritmos tbody { display: block; }
+  .data-table.tabela-ritmos { min-width: 0; }
+  .data-table.tabela-ritmos tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; padding: 14px 16px; border-bottom: 1px solid var(--border-soft); }
+  .data-table.tabela-ritmos tbody tr:last-child { border-bottom: none; }
+  .data-table.tabela-ritmos tbody td { display: block; padding: 0; border: none; background: none; }
+  .data-table.tabela-ritmos tbody td:first-child { grid-column: 1 / -1; }
+  .tabela-ritmos td[data-rotulo]::before { content: attr(data-rotulo); display: block; font-size: 12px; color: var(--text-2); margin-bottom: 2px; }
+  .tabela-ritmos .linha-necessaria { background: var(--bg-3); }
+}
 
 .painel-grade { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(300px, 1fr); gap: 18px; align-items: start; }
 @media (max-width: 1180px) { .painel-grade { grid-template-columns: 1fr; } }
@@ -293,6 +326,16 @@ table.data-table.tabela-estreita { min-width: 0; }
 .pasta-linha.alerta .pasta-ponto { background: #f0b23a; }
 .pasta-linha.erro .pasta-ponto { background: #ef5b4c; }
 .pasta-chip { cursor: pointer; font: inherit; }
+.versao-antiga { display: grid; gap: 8px; padding: 12px 14px; border-radius: var(--r-md); border: 1px solid rgba(255, 204, 77, 0.55); background: rgba(255, 204, 77, 0.12); }
+.versao-antiga strong { font-size: 14.5px; }
+.versao-antiga p { font-size: 13.5px; line-height: 1.45; color: var(--text-1); }
+
+/* ---- Datas desfeitas pela planilha (Configuração) ---- */
+.desfeitas-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+.desfeita { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 10px 12px; border-radius: var(--r-md); background: var(--bg-3); border: 1px solid var(--border-soft); cursor: pointer; }
+.desfeita input { width: 18px; height: 18px; margin-top: 1px; accent-color: var(--accent-400); }
+.desfeita strong { display: block; font-size: 14px; }
+.desfeita small { display: block; font-size: 12.5px; color: var(--text-2); line-height: 1.4; margin-top: 2px; }
 
 /* ---- Usuários ---- */
 .usuario-linha { grid-template-columns: minmax(220px, 1fr) auto auto; }

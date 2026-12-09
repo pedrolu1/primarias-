@@ -31,13 +31,70 @@ const I_MASSA = IDX.massa1200;
 // consequência (andaime junto com a demolição, Injetbar junto com o fim do
 // revestimento quando falta o início) não ficam marcadas e o lançamento as
 // corrige.
+//
+// O andaime também: a coluna K (SIM/NÃO) diz se ele está montado agora. Ela
+// vale sobre os lançamentos de montagem e desmontagem que o app já tinha
+// gravado na planilha quando ela foi lida (a lista vem junto com a base); o
+// lançamento mais novo que isso ainda não está na planilha e vale por cima.
+// A coluna K muda só o andaime montado ou não (mapa, tela do forno, contagem);
+// as datas do RDO e da produção continuam sendo as dos lançamentos.
 // ---------------------------------------------------------------------------
 /** Etapas que a planilha registra numa coluna própria. */
 export const ETAPAS_DA_PLANILHA = ['demolicao', 'assentamento', 'injetbar', 'massa1200'];
 
+/**
+ * Datas de lançamentos que a Gestão Visual desfez (sumiram dela depois de o
+ * app gravar), só as que ainda têm lançamento válido e que a planilha não
+ * voltou a ter, por forno, para a tela Configuração poder trazer de volta:
+ * [{ fid, itens: [{ chave, pid, etapa, data, quando, ids }] }].
+ */
+export function datasDesfeitas(calc) {
+  const cfg = calc.estado.config || {};
+  const apagadas = cfg.apagadasNaPlanilha || {};
+  const chaves = Object.keys(apagadas);
+  if (!chaves.length) return [];
+  const porDia = new Map();
+  for (const l of calc.validos) {
+    const k = `${l.etapa}|${l.data}`;
+    if (!porDia.has(k)) porDia.set(k, []);
+    porDia.get(k).push(l);
+  }
+  const naPlanilha = calc.estado.base?.baterias ? datasDaPlanilha(calc.estado.base) : () => null;
+  const porForno = new Map();
+  for (const chave of chaves) {
+    const [pid, etapa] = chave.split('|');
+    const p = primariaPorId[pid];
+    // com data na planilha (a versão boa voltou, ou foi digitada), vale a dela
+    if (!p || naPlanilha(pid, etapa)) continue;
+    for (const data of [].concat(apagadas[chave])) {
+      const ids = (porDia.get(`${etapa}|${data}`) || []).filter((l) => l.prims.includes(pid)).map((l) => l.id);
+      if (!ids.length) continue;
+      if (!porForno.has(p.fornoId)) porForno.set(p.fornoId, []);
+      porForno.get(p.fornoId).push({ chave, pid, lado: p.lado, p: p.p, etapa, data, quando: cfg.apagadasQuando?.[`${chave}|${data}`] || null, ids });
+    }
+  }
+  return [...porForno.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([fid, itens]) => ({ fid, itens: itens.sort((a, b) => IDX[a.etapa] - IDX[b.etapa] || a.data.localeCompare(b.data) || a.p - b.p) }));
+}
+
+/** Tira do banco as datas desfeitas escolhidas: o mapa novo, sem elas. */
+export function semAsDesfeitas(config = {}, itens = []) {
+  const tirar = new Set(itens.map((i) => `${i.chave}|${i.data}`));
+  const mapa = {};
+  for (const [chave, datas] of Object.entries(config.apagadasNaPlanilha || {})) {
+    const ficam = [].concat(datas).filter((d) => !tirar.has(`${chave}|${d}`));
+    if (ficam.length) mapa[chave] = ficam;
+  }
+  const quando = Object.fromEntries(Object.entries(config.apagadasQuando || {}).filter(([k]) => !tirar.has(k)));
+  return { apagadasNaPlanilha: mapa, apagadasQuando: quando };
+}
+
 function montarBase({ epoch, baterias, valores = 4 }) {
   const base = PRIMARIAS.map(() => new Array(N_ETAPAS).fill(null));
   base.registrada = PRIMARIAS.map(() => new Array(N_ETAPAS).fill(false));
+  // coluna K: true = SIM, false = NÃO, null = a planilha não diz
+  base.andaimeK = PRIMARIAS.map(() => null);
   const porBateria = PRIMARIAS.length / BATERIAS.length;
   BATERIAS.forEach((bat, bi) => {
     const arr = baterias[bat];
@@ -48,9 +105,10 @@ function montarBase({ epoch, baterias, valores = 4 }) {
       const [demo, inst] = v;
       const iniRev = valores >= 4 ? v[2] : null;
       const fimRev = valores >= 4 ? v[3] : v[valores - 1];
-      const andaimeNaPlanilha = valores >= 5 ? brutos[4] === 1 : null;
+      const andaimeNaPlanilha = valores >= 5 && (brutos[4] === 1 || brutos[4] === 0) ? brutos[4] === 1 : null;
       const b = base[bi * porBateria + k];
       const reg = base.registrada[bi * porBateria + k];
+      base.andaimeK[bi * porBateria + k] = andaimeNaPlanilha;
       if (demo) b[IDX.andaime] = b[IDX.demolicao] = demo;
       if (inst) b[IDX.assentamento] = inst;
       if (iniRev || fimRev) b[IDX.injetbar] = iniRev || fimRev;
@@ -128,6 +186,29 @@ export function calcular(estado) {
     for (let k = I_MAPA.length - 1; k >= 0; k--) if (f[I_MAPA[k]]) return k;
     return -1;
   });
+  // andaime de cada primária: o último lançamento de montagem ou desmontagem
+  // (por data), a coluna K da planilha por cima dos que ela já tem, e os
+  // lançamentos mais novos que a planilha por cima dela
+  const ultimoAndaime = PRIMARIAS.map(() => null);
+  for (const l of validos) {
+    if (l.etapa !== 'andaime' && l.etapa !== 'desmontagem') continue;
+    for (const pid of l.prims) {
+      const p = primariaPorId[pid];
+      if (!p) continue;
+      const u = ultimoAndaime[p.idx];
+      if (!u || l.data > u.data || (l.data === u.data && (l.criadoEmLocal || 0) >= (u.criadoEmLocal || 0))) ultimoAndaime[p.idx] = l;
+    }
+  }
+  const naPlanilha = new Set(estado.base?.naPlanilha || []);
+  const andaimeDe = (i) => {
+    const u = ultimoAndaime[i];
+    if (u && !naPlanilha.has(u.id)) return u.etapa === 'andaime' ? 'montado' : 'desmontado';
+    const k = base.andaimeK?.[i];
+    if (k === true) return 'montado';
+    if (k === false) return feitas[i][IDX.andaime] || feitas[i][IDX.desmontagem] ? 'desmontado' : null;
+    return feitas[i][IDX.desmontagem] ? 'desmontado' : feitas[i][IDX.andaime] ? 'montado' : null;
+  };
+  const andaimePrim = PRIMARIAS.map((p) => andaimeDe(p.idx));
   // forno concluído = as 6 primárias com massa 1200; vale a data da última
   const fornos = {};
   for (const f of FORNOS) {
@@ -136,10 +217,8 @@ export function calcular(estado) {
     const concluidoEm = finais.every(Boolean) ? finais.reduce((a, b) => (a > b ? a : b)) : null;
     const andaime = {};
     for (const lado of ['LM', 'LC']) {
-      const doLado = ids.filter((i) => PRIMARIAS[i].lado === lado);
-      const montado = doLado.every((i) => feitas[i][IDX.andaime]);
-      const desmontado = doLado.every((i) => feitas[i][IDX.desmontagem]);
-      andaime[lado] = desmontado ? 'desmontado' : montado ? 'montado' : null;
+      const estados = ids.filter((i) => PRIMARIAS[i].lado === lado).map((i) => andaimePrim[i]);
+      andaime[lado] = estados.every((e) => e === 'desmontado') ? 'desmontado' : estados.every(Boolean) ? 'montado' : null;
     }
     fornos[f.id] = { concluidoEm, niveis: ids.map((i) => nivel[i]), minimo: Math.min(...ids.map((i) => nivel[i])), andaime };
   }
@@ -152,7 +231,7 @@ export function calcular(estado) {
     }
   }
   const lancPorId = Object.fromEntries(estado.lancamentos.map((l) => [l.id, l]));
-  const calc = { versao: estado.versao, estado, feitas, quem, nivel, fornos, blocos, validos, lancPorId };
+  const calc = { versao: estado.versao, estado, feitas, quem, nivel, fornos, blocos, validos, lancPorId, andaimePrim, ultimoAndaime };
   cache = { versao: estado.versao, calc };
   return calc;
 }
@@ -336,6 +415,155 @@ export function bmsDoContrato(calc) {
     const c = curvaBm(calc, id);
     return { bm: id, inicio: c.inicio, fim: c.fim, meta: c.meta, realizado: c.realizado };
   });
+}
+
+// ---------------------------------------------------------------------------
+// Meta do período (o BM em andamento) e projeção. A meta vem da Curva S, em
+// fornos, e cada forno tem 6 primárias; o planejador pode simular outra meta
+// na tela (não fica salva). Revestida é a primária com a massa 1200, contada
+// no BM da semana em que fechou, como na medição (o período vai da primeira
+// segunda-feira do BM ao domingo da última semana dele).
+//
+// Ritmo é primária revestida por dia útil: o sábado trabalhado entra na conta
+// e, à frente, contam só os dias úteis. Três ritmos: o recente (últimas 3
+// semanas completas), a média do contrato (do primeiro revestimento até
+// ontem) e o melhor já feito (a melhor sequência de 3 semanas do contrato),
+// que serve de capacidade comprovada da equipe.
+// ---------------------------------------------------------------------------
+const DIAS_DO_RITMO = 21;
+export const PRIMARIAS_POR_FORNO = 6;
+const diaDeObra = (d) => diaUtil(d) && !FERIADOS.includes(d);
+function diasDeObra(de, ate) {
+  let n = 0;
+  for (let d = de; d <= ate; d = somarDias(d, 1)) if (diaDeObra(d)) n++;
+  return n;
+}
+const ritmoEntre = (datas, de, ate) => {
+  const revestidas = datas.filter((d) => d >= de && d <= ate).length;
+  const porDia = revestidas / (diasDeObra(de, ate) || 1);
+  return { de, ate, revestidas, porDia, porSemana: porDia * 5 };
+};
+
+/** A melhor sequência de 3 semanas (21 dias corridos) até `ate`, pela média por dia útil. */
+function melhorRitmo(datas, de, ate) {
+  let melhor = null;
+  let a = 0;
+  let b = 0;
+  for (let fimJ = somarDias(de, DIAS_DO_RITMO - 1); fimJ <= ate; fimJ = somarDias(fimJ, 1)) {
+    const iniJ = somarDias(fimJ, -(DIAS_DO_RITMO - 1));
+    while (b < datas.length && datas[b] <= fimJ) b++;
+    while (a < b && datas[a] < iniJ) a++;
+    const porDia = (b - a) / (diasDeObra(iniJ, fimJ) || 1);
+    // empate: fica a mais recente
+    if (!melhor || porDia >= melhor.porDia) melhor = { de: iniJ, ate: fimJ, revestidas: b - a, porDia, porSemana: porDia * 5 };
+  }
+  return melhor || ritmoEntre(datas, de, ate);
+}
+
+export function metaDoPeriodo(calc, dataHoje = hoje(), metaSimulada = null) {
+  const bmId = bmDaSemana(dataHoje);
+  const semanas = semanasDoBm(bmId);
+  const inicio = semanas[0].ini;
+  const fim = semanas[semanas.length - 1].fim;
+  const contrato = contratoAtivo();
+  const prims = PRIMARIAS.filter((p) => p.bateria === contrato.bateria);
+  const datas = prims.map((p) => calc.feitas[p.idx][I_MASSA]).filter(Boolean).sort();
+  const total = prims.length;
+  const entre = (de, ate) => datas.filter((d) => d >= de && d <= ate).length;
+  const ontem = somarDias(dataHoje, -1);
+
+  const curva = curvaBm(calc, bmId);
+  const metaCurva = curva.meta * PRIMARIAS_POR_FORNO;
+  const simulada = metaSimulada != null && metaSimulada !== '' && Number.isFinite(Number(metaSimulada)) && Number(metaSimulada) >= 0;
+  const meta = simulada ? Math.round(Number(metaSimulada)) : metaCurva;
+  const noPeriodo = datas.filter((d) => d >= inicio && d <= fim);
+  const revestidas = noPeriodo.length;
+  const fornosFechados = fornosFechadosEntre(calc, inicio, fim).length;
+  const faltamMeta = Math.max(0, meta - revestidas);
+  const diasRestantes = diasDeObra(dataHoje, fim);
+  const periodoAteOntem = entre(inicio, ontem);
+  const deHoje = entre(dataHoje, dataHoje);
+  const restantesNaBateria = total - datas.length;
+  // a meta não pode passar do que resta na bateria
+  const maximoNoPeriodo = revestidas + restantesNaBateria;
+  const cabeNaBateria = meta <= maximoNoPeriodo;
+  // frente para o revestimento: primárias instaladas que ainda não têm a massa 1200
+  const frente = prims.filter((p) => calc.feitas[p.idx][IDX.assentamento] && !calc.feitas[p.idx][I_MASSA]).length;
+
+  // os três ritmos, só com o que já fechou até ontem
+  const historico = datas.filter((d) => d >= contrato.inicio && d <= ontem);
+  const recente = ritmoEntre(datas, somarDias(dataHoje, -DIAS_DO_RITMO), ontem);
+  const media = historico.length ? ritmoEntre(datas, historico[0], ontem) : null;
+  const melhor = historico.length ? melhorRitmo(historico, historico[0], ontem) : null;
+
+  /** Projeção num ritmo: quanto sai até o fim do período, quando bate a meta e quando a bateria termina. */
+  const cenario = (ritmo) => {
+    const porDia = ritmo?.porDia || 0;
+    // hoje ainda está em andamento: conta o que já saiu ou o ritmo, o que for maior
+    const hojeConta = diaDeObra(dataHoje) ? Math.max(deHoje, porDia) : deHoje;
+    const quando = (ateOntem, alvo) => {
+      let soma = ateOntem + hojeConta;
+      if (soma >= alvo) return dataHoje;
+      if (!porDia) return null;
+      for (let d = somarDias(dataHoje, 1), n = 0; n < 1100; d = somarDias(d, 1), n++) {
+        if (diaDeObra(d)) soma += porDia;
+        if (soma >= alvo - 1e-9) return d;
+      }
+      return null;
+    };
+    const projetado = periodoAteOntem + hojeConta + porDia * diasDeObra(somarDias(dataHoje, 1), fim);
+    const fimDoPeriodo = Math.min(restantesNaBateria + revestidas, Math.floor(projetado + 1e-9));
+    return {
+      fimDoPeriodo,
+      atendimento: meta ? fimDoPeriodo / meta : null,
+      // meta já batida: o dia em que a primária da meta fechou
+      dataMeta: !meta || meta > maximoNoPeriodo ? null : revestidas >= meta ? noPeriodo[meta - 1] : quando(periodoAteOntem, meta),
+      dataFimBateria: !restantesNaBateria ? datas[datas.length - 1] : quando(entre('0000-00-00', ontem), total)
+    };
+  };
+  const projecao = cenario(recente);
+  // ritmo que bate a meta no último dia útil do período; hoje, se for dia de
+  // obra, conta como um dia inteiro (o que já saiu hoje faz parte dele)
+  let porDiaNecessario = 0;
+  if (faltamMeta && cabeNaBateria) {
+    const futuros = diasDeObra(somarDias(dataHoje, 1), fim);
+    const comHoje = diaDeObra(dataHoje) ? (meta - periodoAteOntem) / (futuros + 1) : -1;
+    if (comHoje >= deHoje) porDiaNecessario = comHoje;
+    else if (futuros) porDiaNecessario = faltamMeta / futuros;
+  }
+  const necessario = porDiaNecessario ? { porDia: porDiaNecessario, porSemana: porDiaNecessario * 5 } : null;
+  const planilha = semanasDaPlanilha(calc).filter((l) => Number(l.previsto) > 0);
+
+  return {
+    bm: bmId,
+    inicio,
+    fim,
+    semanas: [semanas[0].semana, semanas[semanas.length - 1].semana],
+    metaCurva,
+    metaFornos: curva.meta,
+    simulada,
+    meta,
+    revestidas,
+    fornosFechados,
+    maximoNoPeriodo,
+    frente,
+    atendimento: meta ? revestidas / meta : null,
+    faltamMeta,
+    diasRestantes,
+    // ritmo que falta para bater a meta até o fim do período (primárias por dia útil)
+    necessario,
+    ritmo: recente,
+    ritmos: { recente, media, melhor },
+    cenarios: { recente: projecao, media: media && cenario(media), melhor: melhor && cenario(melhor), necessario: necessario && cenario(necessario) },
+    projecao: { ...projecao, necessarioPorSemana: necessario?.porSemana || 0 },
+    contrato: {
+      total,
+      revestidas: datas.length,
+      faltam: restantesNaBateria,
+      dataFim: projecao.dataFimBateria,
+      previstoFim: planilha.length ? planilha[planilha.length - 1].fim : null
+    }
+  };
 }
 
 /** Semana corrente: previsto e fornos fechados, e o BM em andamento. */
