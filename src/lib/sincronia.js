@@ -5,7 +5,9 @@
 //   - Gestão Visual: a base do mapa vem dela; os lançamentos voltam para ela,
 //     só nas células vazias. A planilha manda: data digitada nela vale sobre o
 //     lançamento, e data que o app gravou e alguém apagou desfaz o lançamento
-//     daquela primária.
+//     daquela primária. O andaime (coluna K, SIM/NÃO) também: o app só escreve
+//     montagem ou desmontagem que a planilha ainda não tem, e o que está nela
+//     vale sobre os lançamentos que ela já tinha.
 //   - Curva S: o previsto vem dela; o realizado volta para ela.
 //   - RDO: o último número e o acumulado de materiais vêm dele; o RDO que o
 //     planejador fecha no painel vira a aba do dia, logo depois da última.
@@ -193,14 +195,20 @@ async function importar(tipo, bytes, calc, acoes, arquivo, m = {}) {
   if (tipo === 'gestao') {
     const { presentes, ...nova } = P.lerBaseDaGestaoVisual(bytes);
     const textos = [];
-    const apagadas = apagadasNaPlanilha(calc, nova, presentes, lancamentosJaGravados(calc, m));
+    const gravados = lancamentosJaGravados(calc, m);
+    const apagadas = apagadasNaPlanilha(calc, nova, presentes, gravados);
     if (apagadas.n) {
       await acoes.salvarConfig({ apagadasNaPlanilha: apagadas.mapa });
       textos.push(`${apagadas.n} ${apagadas.n === 1 ? 'data apagada' : 'datas apagadas'} na planilha também ${apagadas.n === 1 ? 'saiu' : 'saíram'} do app`);
     }
-    if (!(calc.estado.base && mesmo(calc.estado.base.baterias, nova.baterias))) {
-      await acoes.salvarBase({ ...nova, fonte: arquivo, importadoEm: Date.now() });
-      textos.unshift('base do mapa atualizada');
+    // montagens e desmontagens de andaime que a planilha já tem: sobre elas
+    // vale a coluna K (as mais novas ainda não estão nela e valem por cima)
+    const naPlanilha = calc.validos.filter((l) => gravados.has(l.id) && (l.etapa === 'andaime' || l.etapa === 'desmontagem')).map((l) => l.id).sort();
+    const atual = calc.estado.base;
+    const mudouBase = !(atual && mesmo(atual.baterias, nova.baterias));
+    if (mudouBase || (atual.formato || 0) < nova.formato || !mesmo(atual.naPlanilha || [], naPlanilha)) {
+      await acoes.salvarBase({ ...nova, naPlanilha, fonte: arquivo, importadoEm: Date.now() });
+      if (mudouBase) textos.unshift('base do mapa atualizada');
     }
     return textos.join('; ') || null;
   }
@@ -229,7 +237,7 @@ async function importar(tipo, bytes, calc, acoes, arquivo, m = {}) {
 /** Preenche a planilha com o que o app tem. Devolve { bytes, texto } ou null se não há o que gravar. */
 export function preencher(tipo, bytes, calc, opcoes = {}) {
   if (tipo === 'gestao') {
-    const r = P.atualizarGestaoVisual(bytes, calc);
+    const r = P.atualizarGestaoVisual(bytes, calc, { jaNaPlanilha: opcoes.jaNaPlanilha || null });
     return { bytes: r.bytes, texto: r.resumo.celulas ? `${r.resumo.primarias} primárias atualizadas` : 'data de atualização' };
   }
   if (tipo === 'curva') {
@@ -379,7 +387,9 @@ export async function sincronizarPasta(dir, obterCalc, acoes, meta = {}, { forca
     // Gestão Visual é relida uma vez quando o app ainda não sabe o que gravou
     // nela, para achar as datas apagadas à mão)
     const conferirApagadas = tipo === 'gestao' && !Array.isArray(m.gravados);
-    if ((arq.modificado !== m.lido && arq.modificado !== m.escrito) || conferirApagadas) {
+    // e uma vez quando a base guardada é de antes da coluna K valer sobre os lançamentos
+    const conferirAndaime = tipo === 'gestao' && (obterCalc().estado.base?.formato || 0) < 2;
+    if ((arq.modificado !== m.lido && arq.modificado !== m.escrito) || conferirApagadas || conferirAndaime) {
       try {
         const bytes = new Uint8Array(await (await arq.handle.getFile()).arrayBuffer());
         const calcAntes = obterCalc();
@@ -421,6 +431,8 @@ export async function sincronizarPasta(dir, obterCalc, acoes, meta = {}, { forca
     }
     try {
       const opcoes = await opcoesDeGravacao(tipo, calc, acoes);
+      // andaime: a coluna K só recebe o que a planilha ainda não tem
+      if (opcoes && tipo === 'gestao') opcoes.jaNaPlanilha = lancamentosJaGravados(calc, m);
       if (!opcoes) {
         // nada novo para esta planilha: nem abre o arquivo
         m.assinatura = sig;

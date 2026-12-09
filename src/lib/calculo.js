@@ -31,6 +31,13 @@ const I_MASSA = IDX.massa1200;
 // consequência (andaime junto com a demolição, Injetbar junto com o fim do
 // revestimento quando falta o início) não ficam marcadas e o lançamento as
 // corrige.
+//
+// O andaime também: a coluna K (SIM/NÃO) diz se ele está montado agora. Ela
+// vale sobre os lançamentos de montagem e desmontagem que o app já tinha
+// gravado na planilha quando ela foi lida (a lista vem junto com a base); o
+// lançamento mais novo que isso ainda não está na planilha e vale por cima.
+// A coluna K muda só o andaime montado ou não (mapa, tela do forno, contagem);
+// as datas do RDO e da produção continuam sendo as dos lançamentos.
 // ---------------------------------------------------------------------------
 /** Etapas que a planilha registra numa coluna própria. */
 export const ETAPAS_DA_PLANILHA = ['demolicao', 'assentamento', 'injetbar', 'massa1200'];
@@ -38,6 +45,8 @@ export const ETAPAS_DA_PLANILHA = ['demolicao', 'assentamento', 'injetbar', 'mas
 function montarBase({ epoch, baterias, valores = 4 }) {
   const base = PRIMARIAS.map(() => new Array(N_ETAPAS).fill(null));
   base.registrada = PRIMARIAS.map(() => new Array(N_ETAPAS).fill(false));
+  // coluna K: true = SIM, false = NÃO, null = a planilha não diz
+  base.andaimeK = PRIMARIAS.map(() => null);
   const porBateria = PRIMARIAS.length / BATERIAS.length;
   BATERIAS.forEach((bat, bi) => {
     const arr = baterias[bat];
@@ -48,9 +57,10 @@ function montarBase({ epoch, baterias, valores = 4 }) {
       const [demo, inst] = v;
       const iniRev = valores >= 4 ? v[2] : null;
       const fimRev = valores >= 4 ? v[3] : v[valores - 1];
-      const andaimeNaPlanilha = valores >= 5 ? brutos[4] === 1 : null;
+      const andaimeNaPlanilha = valores >= 5 && (brutos[4] === 1 || brutos[4] === 0) ? brutos[4] === 1 : null;
       const b = base[bi * porBateria + k];
       const reg = base.registrada[bi * porBateria + k];
+      base.andaimeK[bi * porBateria + k] = andaimeNaPlanilha;
       if (demo) b[IDX.andaime] = b[IDX.demolicao] = demo;
       if (inst) b[IDX.assentamento] = inst;
       if (iniRev || fimRev) b[IDX.injetbar] = iniRev || fimRev;
@@ -128,6 +138,29 @@ export function calcular(estado) {
     for (let k = I_MAPA.length - 1; k >= 0; k--) if (f[I_MAPA[k]]) return k;
     return -1;
   });
+  // andaime de cada primária: o último lançamento de montagem ou desmontagem
+  // (por data), a coluna K da planilha por cima dos que ela já tem, e os
+  // lançamentos mais novos que a planilha por cima dela
+  const ultimoAndaime = PRIMARIAS.map(() => null);
+  for (const l of validos) {
+    if (l.etapa !== 'andaime' && l.etapa !== 'desmontagem') continue;
+    for (const pid of l.prims) {
+      const p = primariaPorId[pid];
+      if (!p) continue;
+      const u = ultimoAndaime[p.idx];
+      if (!u || l.data > u.data || (l.data === u.data && (l.criadoEmLocal || 0) >= (u.criadoEmLocal || 0))) ultimoAndaime[p.idx] = l;
+    }
+  }
+  const naPlanilha = new Set(estado.base?.naPlanilha || []);
+  const andaimeDe = (i) => {
+    const u = ultimoAndaime[i];
+    if (u && !naPlanilha.has(u.id)) return u.etapa === 'andaime' ? 'montado' : 'desmontado';
+    const k = base.andaimeK?.[i];
+    if (k === true) return 'montado';
+    if (k === false) return feitas[i][IDX.andaime] || feitas[i][IDX.desmontagem] ? 'desmontado' : null;
+    return feitas[i][IDX.desmontagem] ? 'desmontado' : feitas[i][IDX.andaime] ? 'montado' : null;
+  };
+  const andaimePrim = PRIMARIAS.map((p) => andaimeDe(p.idx));
   // forno concluído = as 6 primárias com massa 1200; vale a data da última
   const fornos = {};
   for (const f of FORNOS) {
@@ -136,10 +169,8 @@ export function calcular(estado) {
     const concluidoEm = finais.every(Boolean) ? finais.reduce((a, b) => (a > b ? a : b)) : null;
     const andaime = {};
     for (const lado of ['LM', 'LC']) {
-      const doLado = ids.filter((i) => PRIMARIAS[i].lado === lado);
-      const montado = doLado.every((i) => feitas[i][IDX.andaime]);
-      const desmontado = doLado.every((i) => feitas[i][IDX.desmontagem]);
-      andaime[lado] = desmontado ? 'desmontado' : montado ? 'montado' : null;
+      const estados = ids.filter((i) => PRIMARIAS[i].lado === lado).map((i) => andaimePrim[i]);
+      andaime[lado] = estados.every((e) => e === 'desmontado') ? 'desmontado' : estados.every(Boolean) ? 'montado' : null;
     }
     fornos[f.id] = { concluidoEm, niveis: ids.map((i) => nivel[i]), minimo: Math.min(...ids.map((i) => nivel[i])), andaime };
   }
@@ -152,7 +183,7 @@ export function calcular(estado) {
     }
   }
   const lancPorId = Object.fromEntries(estado.lancamentos.map((l) => [l.id, l]));
-  const calc = { versao: estado.versao, estado, feitas, quem, nivel, fornos, blocos, validos, lancPorId };
+  const calc = { versao: estado.versao, estado, feitas, quem, nivel, fornos, blocos, validos, lancPorId, andaimePrim, ultimoAndaime };
   cache = { versao: estado.versao, calc };
   return calc;
 }

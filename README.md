@@ -49,7 +49,11 @@ fornos da coqueria. Publicado em https://reframax-primarias.netlify.app (site
 - **A planilha manda:** na Gestão Visual, data digitada à mão nas colunas de
   demolição, instalação e revestimento vale sobre o lançamento do app, e o app
   só preenche célula vazia, sem escrever por cima. Data que o app gravou e
-  alguém apagou na planilha desfaz o lançamento daquela primária no app.
+  alguém apagou na planilha desfaz o lançamento daquela primária no app. O
+  andaime (coluna K, SIM/NÃO) também: o que está na planilha vale sobre as
+  montagens e desmontagens que ela já tinha, e o app só escreve na coluna K o
+  que foi lançado depois da última gravação. Mudar o K mexe só no andaime do
+  mapa; as datas do RDO e da produção continuam as dos lançamentos.
 - **Sem internet:** o que for lançado (fotos inclusive) fica no aparelho e sobe
   sozinho quando a rede volta. O aviso no topo mostra "Sem internet", "Enviando"
   ou "Em dia".
