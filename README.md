@@ -44,8 +44,17 @@ fornos da coqueria. Publicado em https://reframax-primarias.netlify.app (site
   Curva S, último RDO) e o que mudou no app vai para o Excel (no máximo uma vez
   por minuto por arquivo, ou na hora pelo botão "Sincronizar agora"). O RDO
   vai para o Excel quando o planejador clica em "Fechar RDO" no painel: vira a
-  aba do dia, logo depois da última. Arquivo aberto no Excel espera fechar. Antes de mudar um arquivo, o app guarda uma
-  cópia do dia em `_backup_app`, ao lado dele (ficam as 7 mais recentes).
+  aba do dia, logo depois da última. Arquivo aberto no Excel espera fechar.
+  O app nunca muda o nome das planilhas: grava dentro do mesmo arquivo.
+- **Cópias de segurança:** antes de mudar um arquivo, o app guarda uma cópia
+  do dia. Com a pasta dos backups escolhida no cartão da pasta (Documentos),
+  fora da pasta das planilhas, a cópia vai para uma pasta com a data
+  (`2026-12-09`) e mantém o nome original da planilha. Sem ela, vai para
+  `_backup_app`, ao lado do arquivo, com a data no nome. Ficam as 7 mais
+  recentes de cada planilha. Com a pasta dos backups escolhida mas não
+  liberada pelo navegador, o app lê as planilhas e só grava depois de liberar.
+  Os temporários do Chrome (`.crswap`) que sobram de um salvamento
+  interrompido são apagados depois de 10 minutos.
 - **A planilha manda:** na Gestão Visual, data digitada à mão nas colunas de
   demolição, instalação e revestimento vale sobre o lançamento do app, e o app
   só preenche célula vazia, sem escrever por cima. Data que o app gravou e

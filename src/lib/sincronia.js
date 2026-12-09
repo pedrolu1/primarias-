@@ -16,7 +16,9 @@
 //     planejador fecha no painel vira a aba do dia, logo depois da última.
 //   - Checklist de entrega: o último número vem dele; o checklist que o
 //     planejador aprova vira a aba do forno (com as fotos) e a linha no Controle.
-// Antes de mudar um arquivo, o app guarda uma cópia do dia em _backup_app.
+// Antes de mudar um arquivo, o app guarda uma cópia do dia: na pasta dos
+// backups escolhida pelo planejador (uma pasta por dia, com o nome original
+// do arquivo) ou, sem ela, em _backup_app ao lado do arquivo.
 import * as P from './planilhas.js';
 import { FORNOS, contratoAtivo, primariaPorId } from '../data/obra.js';
 import { semanasDaPlanilha, rdoUltimo, rdoDoDia, observacoesSugeridas, checklists, datasDaPlanilha, ETAPAS_DA_PLANILHA } from './calculo.js';
@@ -32,9 +34,16 @@ const FOLGA_CARIMBO = 2 * 60 * 1000;
 
 
 const ehPlanilha = (n) => /\.(xlsx|xlsm)$/i.test(n) && !n.startsWith('~$') && !n.startsWith('.');
+// pasta de backup do dia ("2026-12-09"), na pasta dos backups
+const RE_DIA = /^\d{4}-\d{2}-\d{2}$/;
 // pastas de cópias (a da equipe e a do app): têm planilhas com o mesmo nome e
 // a mesma data de modificação, e o app não pode ler nem gravar nelas
-const pastaDeCopias = (n) => n === PASTA_BACKUP || /backup|bkp|c[oó]pias?\b|^old$|antig|obsolet|lixeira/i.test(n);
+const pastaDeCopias = (n) => n === PASTA_BACKUP || RE_DIA.test(n) || /backup|bkp|c[oó]pias?\b|^old$|antig|obsolet|lixeira/i.test(n);
+// arquivo temporário do Chrome ao salvar ("Planilha.xlsx.crswap"): se o
+// salvamento é interrompido, ele fica na pasta com o nome da planilha
+const ehTemporario = (n) => /\.(xlsx|xlsm)(\.\d+)?\.crswap$/i.test(n);
+// temporário mais velho que isso já não é de um salvamento em andamento
+const TEMPORARIO_VELHO = 10 * 60 * 1000;
 // "Planilha - Copia.xlsx", "Planilha (2).xlsx": cópia feita no Windows ao lado da original
 const nomeDeCopia = (n) => /(^|[\s_\-(])(c[oó]pia|copy)([\s_\-)\d.]|$)|\(\d+\)\.[a-z]+$/i.test(n);
 
@@ -43,13 +52,15 @@ const nomeDeCopia = (n) => /(^|[\s_\-(])(c[oó]pia|copy)([\s_\-)\d.]|$)|\(\d+\)\
  * subpasta que não abre (do OneDrive, só na nuvem, ou sem permissão) é
  * pulada, sem derrubar a busca inteira.
  */
-export async function varrerPasta(dir, caminho = '', nivel = 0, saida = { arquivos: [], travas: [], puladas: [] }) {
+export async function varrerPasta(dir, caminho = '', nivel = 0, saida = { arquivos: [], travas: [], puladas: [], temporarios: [] }) {
   try {
     for await (const [nome, h] of dir.entries()) {
       if (h.kind === 'directory') {
         if (nivel < 5 && !pastaDeCopias(nome) && !nome.startsWith('.')) await varrerPasta(h, `${caminho}${nome}/`, nivel + 1, saida);
       } else if (nome.startsWith('~$')) {
         saida.travas.push({ nome, dir });
+      } else if (ehTemporario(nome)) {
+        saida.temporarios.push({ nome, caminho: `${caminho}${nome}`, handle: h, dir });
       } else if (ehPlanilha(nome)) {
         saida.arquivos.push({ nome, caminho: `${caminho}${nome}`, handle: h, dir, nivel });
       }
@@ -69,7 +80,7 @@ export async function varrerPasta(dir, caminho = '', nivel = 0, saida = { arquiv
  * nuvem do OneDrive, por exemplo) fica de fora, com o motivo.
  */
 export async function acharPlanilhas(dir) {
-  const { arquivos, travas, puladas } = await varrerPasta(dir);
+  const { arquivos, travas, puladas, temporarios } = await varrerPasta(dir);
   const achados = {};
   const ilegiveis = [];
   const semTipo = [];
@@ -100,6 +111,7 @@ export async function acharPlanilhas(dir) {
     } else atual.outros.push(item.caminho);
   }
   Object.defineProperty(achados, 'avisos', { value: { ilegiveis, puladas, semTipo, total: arquivos.length }, enumerable: false });
+  Object.defineProperty(achados, 'temporarios', { value: temporarios, enumerable: false });
   return achados;
 }
 
@@ -327,13 +339,29 @@ export function preencher(tipo, bytes, calc, opcoes = {}) {
 
 const doisD = (n) => String(n).padStart(2, '0');
 
-/** Uma cópia por dia de cada arquivo, antes da primeira mudança do app. */
-async function guardarBackup(arq, bytes, agora) {
+/**
+ * Uma cópia por dia de cada arquivo, antes da primeira mudança do app. Com a
+ * pasta dos backups (destino), a cópia vai para a pasta do dia, com o nome
+ * original do arquivo; sem ela, para _backup_app, com a data no nome.
+ */
+export async function guardarBackup(arq, bytes, agora, destino = null) {
+  const dia = `${agora.getFullYear()}-${doisD(agora.getMonth() + 1)}-${doisD(agora.getDate())}`;
+  if (destino) {
+    const pastaDoDia = await destino.getDirectoryHandle(dia, { create: true });
+    try {
+      await pastaDoDia.getFileHandle(arq.nome);
+      return null; // já tem a de hoje
+    } catch {
+      /* ainda não tem */
+    }
+    await escrever(await pastaDoDia.getFileHandle(arq.nome, { create: true }), bytes);
+    await limparBackups(destino, arq.nome);
+    return `${dia}/${arq.nome}`;
+  }
   const pasta = await arq.dir.getDirectoryHandle(PASTA_BACKUP, { create: true });
   const ponto = arq.nome.lastIndexOf('.');
   const base = arq.nome.slice(0, ponto);
   const ext = arq.nome.slice(ponto);
-  const dia = `${agora.getFullYear()}-${doisD(agora.getMonth() + 1)}-${doisD(agora.getDate())}`;
   const nome = `${base} (${dia})${ext}`;
   try {
     await pasta.getFileHandle(nome);
@@ -350,6 +378,49 @@ async function guardarBackup(arq, bytes, agora) {
   return nome;
 }
 
+/**
+ * Na pasta dos backups, fica só com as cópias mais recentes de cada arquivo;
+ * a pasta do dia que esvazia sai junto. Não mexe em nada que não seja pasta
+ * de dia criada pelo app.
+ */
+async function limparBackups(destino, nome) {
+  const dias = [];
+  for await (const [n, h] of destino.entries()) if (h.kind === 'directory' && RE_DIA.test(n)) dias.push([n, h]);
+  dias.sort((a, b) => b[0].localeCompare(a[0]));
+  let achadas = 0;
+  for (const [n, h] of dias) {
+    try {
+      await h.getFileHandle(nome);
+    } catch {
+      continue;
+    }
+    if (++achadas <= BACKUPS_POR_ARQUIVO) continue;
+    await h.removeEntry(nome).catch(() => {});
+    let vazia = true;
+    for await (const _ of h.entries()) {
+      vazia = false;
+      break;
+    }
+    if (vazia) await destino.removeEntry(n).catch(() => {});
+  }
+}
+
+/** Apaga os temporários do Chrome que sobraram de salvamentos interrompidos. */
+export async function limparTemporarios(temporarios = [], agora = Date.now()) {
+  const apagados = [];
+  for (const t of temporarios) {
+    try {
+      const f = await t.handle.getFile();
+      if (agora - f.lastModified < TEMPORARIO_VELHO) continue;
+      await t.dir.removeEntry(t.nome);
+      apagados.push(t.caminho);
+    } catch {
+      /* em uso ou sem permissão: fica para a próxima */
+    }
+  }
+  return apagados;
+}
+
 async function escrever(handle, bytes) {
   const w = await handle.createWritable();
   try {
@@ -361,13 +432,17 @@ async function escrever(handle, bytes) {
   }
 }
 
-/** Grava um tipo agora (pedido pela tela): backup, preenche e escreve. */
-export async function gravarTipo(arq, calc, opcoes = {}, agora = new Date()) {
+/**
+ * Grava um tipo agora (pedido pela tela): backup, preenche e escreve.
+ * backup: { dir, pronto } da pasta dos backups; sem ela liberada, não grava.
+ */
+export async function gravarTipo(arq, calc, opcoes = {}, agora = new Date(), backup = null) {
   if (arq.aberto) throw new Error(`"${arq.nome}" está aberto no Excel. Feche o arquivo e tente de novo.`);
+  if (backup && !backup.pronto) throw new Error('Libere a pasta dos backups no cartão da pasta (página Documentos) antes de gravar.');
   const original = new Uint8Array(await (await arq.handle.getFile()).arrayBuffer());
   const r = preencher(arq.tipo, original, calc, opcoes);
   if (!r?.bytes) return r;
-  await guardarBackup(arq, original, agora);
+  await guardarBackup(arq, original, agora, backup?.dir || null);
   try {
     await escrever(arq.handle, r.bytes);
   } catch (err) {
@@ -431,8 +506,9 @@ export function motivoDoErro(err, nome) {
  * meta: { [caminho]: { lido, escrito, assinatura, gravadoEm } }, guardado
  * pelo chamador. Devolve { achados, meta, relatorio }.
  */
-export async function sincronizarPasta(dir, obterCalc, acoes, meta = {}, { forcar = false, intervaloMin = 60 * 1000, agora = new Date(), esperar = () => new Promise((ok) => setTimeout(ok, 400)) } = {}) {
+export async function sincronizarPasta(dir, obterCalc, acoes, meta = {}, { forcar = false, intervaloMin = 60 * 1000, agora = new Date(), esperar = () => new Promise((ok) => setTimeout(ok, 400)), backup = null } = {}) {
   const achados = await acharPlanilhas(dir);
+  await limparTemporarios(achados.temporarios, agora.getTime());
   const relatorio = {};
   const novaMeta = { ...meta };
   let importou = false;
@@ -499,7 +575,13 @@ export async function sincronizarPasta(dir, obterCalc, acoes, meta = {}, { forca
         m.assinatura = sig;
         continue;
       }
-      const g = await gravarTipo(arq, calc, opcoes, agora);
+      // sem guardar o backup, não grava: espera a pasta dos backups ser liberada
+      if (backup && !backup.pronto) {
+        r.aguardando = true;
+        r.aviso = 'esperando a pasta dos backups ser liberada';
+        continue;
+      }
+      const g = await gravarTipo(arq, calc, opcoes, agora, backup);
       if (g?.conflitos?.length) r.aviso = tipo === 'checklist' ? g.conflitos.join('; ') : `não gravei ${g.conflitos.join('; ')}`;
       if (g?.bytes) {
         r.gravou = g.texto;
