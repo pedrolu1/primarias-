@@ -326,6 +326,7 @@ table.data-table.tabela-estreita { min-width: 0; }
 .pasta-linha.alerta .pasta-ponto { background: #f0b23a; }
 .pasta-linha.erro .pasta-ponto { background: #ef5b4c; }
 .pasta-chip { cursor: pointer; font: inherit; }
+.pasta-backups .toolbar { margin-top: 8px; }
 .versao-antiga { display: grid; gap: 8px; padding: 12px 14px; border-radius: var(--r-md); border: 1px solid rgba(255, 204, 77, 0.55); background: rgba(255, 204, 77, 0.12); }
 .versao-antiga strong { font-size: 14.5px; }
 .versao-antiga p { font-size: 13.5px; line-height: 1.45; color: var(--text-1); }

@@ -12,6 +12,7 @@ const sincronia = () => import('./sincronia.js');
 
 const CHAVE_PASTA = 'pasta-primarias';
 const CHAVE_META = 'pasta-meta';
+const CHAVE_BACKUP = 'pasta-backups';
 const A_CADA = 60 * 1000;
 
 /**
@@ -30,7 +31,11 @@ const estado = {
   relatorio: {},
   ultima: null,
   rodando: false,
-  erro: null
+  erro: null,
+  // pasta dos backups (fora da pasta das planilhas), escolhida pelo planejador
+  pastaBackup: null,
+  permissaoBackup: 'nenhuma',
+  erroBackup: null
 };
 let meta = {};
 let obterCalc = null;
@@ -43,6 +48,18 @@ export function aoMudarPasta(fn) {
   return () => ouvintes.delete(fn);
 }
 const avisar = () => ouvintes.forEach((fn) => fn(estado));
+
+async function verPermissaoBackup(pedir = false) {
+  if (!estado.pastaBackup) return (estado.permissaoBackup = 'nenhuma');
+  const opcoes = { mode: 'readwrite' };
+  let p = await estado.pastaBackup.queryPermission?.(opcoes);
+  if (p !== 'granted' && pedir) p = await estado.pastaBackup.requestPermission?.(opcoes).catch(() => p);
+  estado.permissaoBackup = p || 'prompt';
+  return estado.permissaoBackup;
+}
+
+/** O que a sincronização precisa saber da pasta dos backups (null: _backup_app). */
+const destinoBackup = () => (estado.pastaBackup ? { dir: estado.pastaBackup, pronto: estado.permissaoBackup === 'granted' } : null);
 
 async function verPermissao(pedir = false) {
   if (!estado.pasta) return (estado.permissao = 'nenhuma');
@@ -59,9 +76,11 @@ export async function iniciarPasta(calcAtual) {
   if (!pastaSuportada()) return;
   if (!estado.carregada) {
     estado.pasta = await lerValor(CHAVE_PASTA);
+    estado.pastaBackup = (await lerValor(CHAVE_BACKUP)) || null;
     meta = (await lerValor(CHAVE_META)) || {};
     estado.carregada = true;
   }
+  await verPermissaoBackup();
   if (estado.pasta && (await verPermissao()) === 'granted') ligar();
   avisar();
 }
@@ -111,12 +130,60 @@ export async function reconectarPasta() {
   try {
     if ((await verPermissao(true)) === 'granted') {
       estado.erro = null;
+      // a dos backups também; se o navegador não perguntar junto, aparece o botão dela
+      if (estado.pastaBackup && estado.permissaoBackup !== 'granted') await verPermissaoBackup(true).catch(() => {});
       ligar();
       await sincronizar();
     } else estado.erro = 'O navegador não liberou a pasta. Clique em "Reconectar a pasta" e escolha "Permitir" (ou "Editar arquivos").';
   } catch (err) {
     estado.erro = motivoAoEscolher(err);
   }
+  avisar();
+}
+
+/**
+ * Pasta dos backups: fora da pasta das planilhas (no caso, "Backup App
+ * Primarias", na pasta do planejador). Uma pasta por dia, com o nome
+ * original de cada planilha.
+ */
+export async function escolherPastaBackup() {
+  if (!pastaSuportada()) return;
+  try {
+    const pasta = await window.showDirectoryPicker({ id: 'primarias-backups', mode: 'readwrite' });
+    if (estado.pasta && ((await estado.pasta.isSameEntry?.(pasta)) || (await estado.pasta.resolve?.(pasta)))) {
+      estado.erroBackup = `Escolha uma pasta fora de "${estado.pasta.name}", para as cópias não se misturarem com as planilhas.`;
+      avisar();
+      return;
+    }
+    estado.pastaBackup = pasta;
+    estado.erroBackup = null;
+    await guardarValor(CHAVE_BACKUP, pasta);
+    await verPermissaoBackup(true);
+    avisar();
+    await sincronizar();
+  } catch (err) {
+    if (err?.name !== 'AbortError') estado.erroBackup = motivoAoEscolher(err);
+    avisar();
+  }
+}
+
+/** Depois de recarregar a página, a pasta dos backups também precisa de um clique. */
+export async function liberarPastaBackup() {
+  try {
+    if ((await verPermissaoBackup(true)) === 'granted') {
+      estado.erroBackup = null;
+      await sincronizar();
+    } else estado.erroBackup = 'O navegador não liberou a pasta dos backups. Clique de novo e escolha "Permitir" (ou "Editar arquivos").';
+  } catch (err) {
+    estado.erroBackup = motivoAoEscolher(err);
+  }
+  avisar();
+}
+
+/** Volta a guardar as cópias em _backup_app, ao lado de cada planilha. */
+export async function esquecerPastaBackup() {
+  Object.assign(estado, { pastaBackup: null, permissaoBackup: 'nenhuma', erroBackup: null });
+  await guardarValor(CHAVE_BACKUP, null);
   avisar();
 }
 
@@ -137,7 +204,8 @@ export async function sincronizar({ forcar = false } = {}) {
   avisar();
   try {
     const { sincronizarPasta } = await sincronia();
-    const r = await sincronizarPasta(estado.pasta, obterCalc, acoes, meta, { forcar });
+    await verPermissaoBackup();
+    const r = await sincronizarPasta(estado.pasta, obterCalc, acoes, meta, { forcar, backup: destinoBackup() });
     meta = r.meta;
     await guardarValor(CHAVE_META, meta);
     estado.achados = r.achados;
@@ -265,7 +333,8 @@ export async function gravarNaPasta(tipo, calc, opcoes = {}) {
     if (!o) return { bytes: null, texto: '', arquivo: arq.nome };
     opcoes = o;
   }
-  const r = await gravarTipo(arq, calc, opcoes);
+  await verPermissaoBackup();
+  const r = await gravarTipo(arq, calc, opcoes, new Date(), destinoBackup());
   await registrarGravacao(r, calc, acoes);
   if (r?.bytes) {
     meta[arq.caminho] = { ...(meta[arq.caminho] || {}), escrito: r.modificado, gravadoEm: Date.now(), ...(r.gravados ? { gravados: r.gravados } : {}) };
