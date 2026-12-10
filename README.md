@@ -39,22 +39,32 @@ fornos da coqueria. Publicado em https://reframax-primarias.netlify.app (site
   ficam como estavam, e o Excel recalcula ao abrir. A coluna de medição da
   Gestão Visual fica com a equipe.
 - **Pasta primarias:** no Chrome ou no Edge do computador, o planejador escolhe
-  a pasta uma vez (Documentos). Com o painel aberto, a cada minuto o app olha as
-  planilhas: o que mudou no Excel vem para o app (base do mapa, previsto da
-  Curva S, último RDO) e o que mudou no app vai para o Excel (no máximo uma vez
-  por minuto por arquivo, ou na hora pelo botão "Sincronizar agora"). O RDO
-  vai para o Excel quando o planejador clica em "Fechar RDO" no painel: vira a
-  aba do dia, logo depois da última. Arquivo aberto no Excel espera fechar.
-  O app nunca muda o nome das planilhas: grava dentro do mesmo arquivo.
+  a pasta uma vez (Documentos). O app não mexe nas planilhas sozinho: tudo
+  acontece no botão "Atualizar planilhas", no cartão da pasta. A cada aperto o
+  app (1) confere todas as planilhas (Gestão Visual, Curva S e RDO, mais o
+  checklist quando está na pasta): achada, uma só no lugar, fechada no Excel,
+  legível, e a pasta dos backups liberada; (2) traz para o app o que mudou no
+  Excel desde a última vez (base do mapa, previsto da Curva S, último RDO);
+  (3) prepara todas em memória; (4) guarda o backup de todas; (5) grava uma a
+  uma e relê cada arquivo para conferir. Se uma planilha não estiver ok, não
+  grava em nenhuma e mostra o motivo. Arquivo ocupado por um instante (Excel
+  ou OneDrive) é tentado de novo três vezes. Até 2 minutos depois de gravar, o
+  app olha se alguém salvou por cima e avisa. O RDO vai quando está fechado
+  no painel; o checklist, quando aprovado. O cartão mostra, por planilha, o que
+  ainda não foi para ela, e o indicador do topo fica "Planilhas: atualizar".
+  O resumo da medição continua com o botão dele, com o BM escolhido. O app
+  nunca muda o nome das planilhas: grava dentro do mesmo arquivo, e o "Baixar
+  preenchida" (sem a pasta) também sai com o nome original.
 - **Cópias de segurança:** antes de mudar um arquivo, o app guarda uma cópia
   do dia. Com a pasta dos backups escolhida no cartão da pasta (Documentos),
   fora da pasta das planilhas, a cópia vai para uma pasta com a data
   (`2026-12-09`) e mantém o nome original da planilha. Sem ela, vai para
   `_backup_app`, ao lado do arquivo, com a data no nome. Ficam as 7 mais
-  recentes de cada planilha. Com a pasta dos backups escolhida mas não
-  liberada pelo navegador, o app lê as planilhas e só grava depois de liberar.
-  Os temporários do Chrome (`.crswap`) que sobram de um salvamento
-  interrompido são apagados depois de 10 minutos.
+  recentes de cada planilha. Cópia do dia vazia (gravação interrompida) é
+  refeita, e a cópia é relida antes de gravar a planilha. Com a pasta dos
+  backups escolhida mas não liberada, o próprio botão pede a permissão; sem
+  ela, não grava. Os temporários do Chrome (`.crswap`) que sobram de um
+  salvamento interrompido são apagados depois de 10 minutos.
 - **A planilha manda:** na Gestão Visual, data digitada à mão nas colunas de
   demolição, instalação e revestimento vale sobre o lançamento do app, e o app
   só preenche célula vazia, sem escrever por cima. Data que o app gravou e
@@ -66,10 +76,12 @@ fornos da coqueria. Publicado em https://reframax-primarias.netlify.app (site
 - **Planilha que volta no tempo:** se a Gestão Visual volta para uma versão de
   antes da última gravação do app (o "ATUALIZADO EM" do mapa é mais velho que
   essa gravação) ou perde de uma vez mais de 6 datas que o app gravou, nada
-  vira "apagado". O app para de gravar no arquivo e pergunta no cartão da
-  pasta (Documentos): "Regravar as datas na planilha" ou "Fui eu que apaguei".
-  Na Configuração, o cartão "Datas que a planilha desfez" lista por forno os
-  lançamentos desfeitos e traz de volta os marcados, regravando na planilha.
+  vira "apagado". O botão não grava em nenhuma planilha e pergunta no cartão
+  da pasta (Documentos): "Regravar as datas na planilha" ou "Fui eu que
+  apaguei". Na Configuração, o cartão "Datas que a planilha desfez" lista por
+  forno os lançamentos desfeitos e traz de volta os marcados; as datas voltam
+  para a planilha no próximo "Atualizar planilhas" e, até lá, a leitura da
+  planilha não as desfaz de novo (em qualquer computador).
   Na Curva S, se o realizado do arquivo não é o do app, o app grava de novo.
 - **Sem internet:** o que for lançado (fotos inclusive) fica no aparelho e sobe
   sozinho quando a rede volta. O aviso no topo mostra "Sem internet", "Enviando"

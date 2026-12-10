@@ -16,13 +16,6 @@ export function baixar(bytes, nome, tipo = 'application/octet-stream') {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-/** "Gestão Visual.xlsx" → "Gestão Visual (app 17-11-2026).xlsx" */
-export function nomeAtualizado(original, data = new Date()) {
-  const carimbo = `${String(data.getDate()).padStart(2, '0')}-${String(data.getMonth() + 1).padStart(2, '0')}-${data.getFullYear()}`;
-  const m = /^(.*?)(?: \(app [\d-]+\))?(\.[^.]+)$/.exec(original || 'planilha.xlsx');
-  return `${m[1]} (app ${carimbo})${m[2]}`;
-}
-
 export const TIPO_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 export const TIPO_XLSM = 'application/vnd.ms-excel.sheet.macroEnabled.12';
 

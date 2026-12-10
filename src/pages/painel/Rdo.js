@@ -43,7 +43,7 @@ export function paginaRdo(ctx) {
     // o número e os materiais ficam fixos no fechamento
     const materiais = Object.fromEntries(r.materiais.map((m) => [m.id, m.aplicado]));
     salvarRdo(dia, { status: 'fechado', numero: r.numero, obs: obsTexto, materiais, fechadoPor: perfil.nome, fechadoEm: Date.now() });
-    toast(`RDO nº ${r.numero} fechado. O campo não registra mais neste dia.`, 'ok');
+    toast(`RDO nº ${r.numero} fechado. O campo não registra mais neste dia.${naPasta ? ' Vai para a planilha quando você apertar "Atualizar planilhas" em Documentos.' : ''}`, 'ok', naPasta ? 7000 : undefined);
   };
   const naPasta = arquivoNaPasta('rdo');
   const modelo = naPasta || modeloGuardado('rdo');
@@ -54,12 +54,20 @@ export function paginaRdo(ctx) {
     acoes.push(el('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => salvarRdo(dia, { status: 'rascunho', reabertoPor: perfil.nome }) }, 'Reabrir'));
     acoes.push(el('button', { class: 'btn btn-outline btn-sm', type: 'button', onclick: () => { salvarRdo(dia, { status: 'assinado', assinadoEm: Date.now() }); toast('Marcado como assinado.', 'ok'); } }, 'Marcar como assinado'));
   }
-  if (r.numero && r.status !== 'planilha') {
+  // com a pasta conectada, o RDO fechado vai para a planilha pelo botão
+  // "Atualizar planilhas" (Documentos), junto com as outras
+  if (naPasta && r.numero && r.status !== 'planilha') {
+    acoes.push(el('button', {
+      class: 'btn btn-outline btn-sm', type: 'button',
+      title: `Depois de fechado, o RDO vai para ${naPasta.nome} pelo botão "Atualizar planilhas", na página Documentos`,
+      onclick: () => ctx.ir('documentos')
+    }, [el('span', { html: ic.planilha(15), style: { display: 'inline-flex' } }), 'Ir para Documentos']));
+  } else if (r.numero && r.status !== 'planilha') {
     acoes.push(el('button', {
       class: 'btn btn-outline btn-sm', type: 'button', disabled: gravando,
-      title: modelo ? `Grava a aba ${r.numero} em ${modelo.nome}${naPasta ? ' (pasta primarias)' : ''}` : 'Escolha a planilha do RDO uma vez',
+      title: modelo ? `Baixa ${modelo.nome} com a aba ${r.numero}` : 'Escolha a planilha do RDO uma vez',
       onclick: () => gerarExcel('rdo', calc, { datas: [dia] })
-    }, [el('span', { html: gravando ? '' : ic.planilha(15), class: gravando ? 'spinner' : '', style: { display: 'inline-flex' } }), gravando ? 'Gravando…' : naPasta ? 'Gravar na pasta' : 'Gravar no Excel']));
+    }, [el('span', { html: gravando ? '' : ic.planilha(15), class: gravando ? 'spinner' : '', style: { display: 'inline-flex' } }), gravando ? 'Gravando…' : 'Gravar no Excel']));
   }
   acoes.push(el('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => window.print() }, [el('span', { html: ic.imprimir(15) }), 'Imprimir ou PDF']));
 

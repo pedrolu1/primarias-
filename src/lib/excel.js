@@ -4,9 +4,9 @@
 import { el } from '../base/dom.js';
 import { toast } from '../base/toast.js';
 import { lerModelo, guardarModelo } from './modelos.js';
-import { baixar, nomeAtualizado, TIPO_XLSX, TIPO_XLSM } from './documentos.js';
+import { baixar, TIPO_XLSX, TIPO_XLSM } from './documentos.js';
 import { completa } from './datas.js';
-import { arquivoNaPasta, gravarNaPasta } from './pasta.js';
+import { arquivoNaPasta, gravarResumoNaPasta } from './pasta.js';
 
 export const MODELOS = {
   gestao: { chave: 'gestao-visual', nome: 'Gestão Visual', aceita: '.xlsx,.xlsm' },
@@ -81,14 +81,14 @@ const plural = (n, s, p = `${s}s`) => `${n} ${n === 1 ? s : p}`;
  * medição, { datas } para o RDO (além dos RDOs fechados que faltam nela).
  */
 export async function gerarExcel(tipo, calc, opcoes = {}) {
-  // com a pasta primarias conectada, grava direto no arquivo de lá
-  if (arquivoNaPasta(tipo)) {
+  // com a pasta primarias conectada, o resumo grava direto no arquivo de lá;
+  // as outras planilhas vão só pelo botão "Atualizar planilhas"
+  if (tipo === 'resumo' && arquivoNaPasta(tipo)) {
     await ocupar(`excel-${tipo}`, async () => {
       try {
-        const r = await gravarNaPasta(tipo, calc, opcoes);
-        if (r?.conflitos?.length) toast(`Não gravei: ${r.conflitos.join('; ')}.`, 'error', 9000);
+        const r = await gravarResumoNaPasta(calc, opcoes);
         if (r?.bytes) toast(`Gravado na pasta: ${r.arquivo} (${r.texto}).`, 'ok', 6000);
-        else if (!r?.conflitos?.length) toast({ rdo: 'Nenhum RDO novo para gravar: feche o RDO do dia antes.', checklist: 'Nenhum checklist aprovado novo para gravar: todos já estão na planilha.' }[tipo] || 'Nada novo para gravar.', 'info', 6000);
+        else toast('Nada novo para gravar.', 'info', 6000);
       } catch (err) {
         toast(err.message, 'error', 9000);
       }
@@ -120,7 +120,8 @@ export async function gerarExcel(tipo, calc, opcoes = {}) {
       }
       msg = `${gravadas.length === 1 ? 'RDO' : 'RDOs'} ${gravadas.map((g) => g.numero).join(', ')} na planilha${gravadas.some((g) => g.nova) ? ' (abas novas depois da última)' : ''}.`;
     }
-    baixar(r.bytes, nomeAtualizado(modelo.nome), /\.xlsm$/i.test(modelo.nome) ? TIPO_XLSM : TIPO_XLSX);
+    // o mesmo nome do arquivo original, para substituir na pasta sem renomear
+    baixar(r.bytes, modelo.nome, /\.xlsm$/i.test(modelo.nome) ? TIPO_XLSM : TIPO_XLSX);
     toast(msg, 'ok', 6000);
   });
 }

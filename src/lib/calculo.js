@@ -79,7 +79,7 @@ export function datasDesfeitas(calc) {
 }
 
 /** Tira do banco as datas desfeitas escolhidas: o mapa novo, sem elas. */
-export function semAsDesfeitas(config = {}, itens = []) {
+export function semAsDesfeitas(config = {}, itens = [], agora = Date.now()) {
   const tirar = new Set(itens.map((i) => `${i.chave}|${i.data}`));
   const mapa = {};
   for (const [chave, datas] of Object.entries(config.apagadasNaPlanilha || {})) {
@@ -87,7 +87,12 @@ export function semAsDesfeitas(config = {}, itens = []) {
     if (ficam.length) mapa[chave] = ficam;
   }
   const quando = Object.fromEntries(Object.entries(config.apagadasQuando || {}).filter(([k]) => !tirar.has(k)));
-  return { apagadasNaPlanilha: mapa, apagadasQuando: quando };
+  // quando cada uma voltou: até a próxima gravação, a planilha ainda não tem a
+  // data, e a leitura não pode desfazer de novo (vale em qualquer computador)
+  const limite = agora - 120 * 86400000;
+  const restauradas = Object.fromEntries(Object.entries(config.restauradas || {}).filter(([, t]) => t > limite));
+  for (const k of tirar) restauradas[k] = agora;
+  return { apagadasNaPlanilha: mapa, apagadasQuando: quando, restauradas };
 }
 
 function montarBase({ epoch, baterias, valores = 4 }) {
