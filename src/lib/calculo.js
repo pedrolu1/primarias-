@@ -42,6 +42,50 @@ const I_MASSA = IDX.massa1200;
 /** Etapas que a planilha registra numa coluna própria. */
 export const ETAPAS_DA_PLANILHA = ['demolicao', 'assentamento', 'injetbar', 'massa1200'];
 
+// ---------------------------------------------------------------------------
+// "Considerar feito": o planejador dá uma etapa de um forno como feita, mesmo
+// com primária pendente, quando o cliente paga assim. Fica em
+// config.consideradas['B7-F02|massa1200'] = { data, por, em, motivo }.
+// ---------------------------------------------------------------------------
+/** O que foi feito de verdade, sem as etapas consideradas feitas (RDO, produção do dia, Gestão Visual). */
+export const reaisDe = (calc) => calc.reais || calc.feitas;
+
+/** Etapas que podem ser consideradas feitas (as do mapa, sem o andaime). */
+export const ETAPAS_CONSIDERAVEIS = ETAPAS_DA_PLANILHA;
+
+/** [fid, etapa, marca] válidas guardadas na configuração. */
+export function marcasConsideradas(config) {
+  return Object.entries(config?.consideradas || {}).flatMap(([chave, c]) => {
+    const [fid, etapa] = chave.split('|');
+    return fornoPorId[fid] && ETAPAS_CONSIDERAVEIS.includes(etapa) && /^\d{4}-\d{2}-\d{2}$/.test(c?.data || '') ? [[fid, etapa, c]] : [];
+  });
+}
+
+/**
+ * Situação de cada etapa de um forno para o "Considerar feito": quantas
+ * primárias foram feitas de verdade, quantas contam por estarem consideradas
+ * e a marca, se houver.
+ */
+export function etapasConsideraveis(calc, fid) {
+  const idxs = idxsDoForno(fid);
+  const marcas = calc.estado.config?.consideradas || {};
+  return ETAPAS_CONSIDERAVEIS.map((etapa) => {
+    const e = IDX[etapa];
+    const reais = idxs.filter((i) => reaisDe(calc)[i][e]).length;
+    const consideradas = idxs.filter((i) => calc.considerada?.[i]?.[e]).length;
+    const marca = marcas[`${fid}|${etapa}`] || null;
+    return { etapa, reais, consideradas, marca, pendente: reais < idxs.length && !marca };
+  });
+}
+
+/** O mapa de marcas com uma etapa a mais (ou a menos, com marca null). */
+export function comConsiderada(config, fid, etapa, marca) {
+  const mapa = { ...(config?.consideradas || {}) };
+  if (marca) mapa[`${fid}|${etapa}`] = marca;
+  else delete mapa[`${fid}|${etapa}`];
+  return mapa;
+}
+
 /**
  * Datas de lançamentos que a Gestão Visual desfez (sumiram dela depois de o
  * app gravar), só as que ainda têm lançamento válido e que a planilha não
@@ -186,8 +230,26 @@ export function calcular(estado) {
       }
     }
   }
+  // o que foi feito de verdade (planilha e lançamentos): o mapa, o RDO, a
+  // produção do dia e a Gestão Visual usam só isso
+  const reais = feitas.map((f) => f.slice());
+  // etapa considerada feita pelo planejador (o cliente paga mesmo com
+  // pendência): as primárias que faltam contam como feitas na data escolhida,
+  // para a Curva S, a medição, o avanço e os indicadores. Feita de verdade
+  // depois da marca, continua contando na data da marca (o forno não muda de
+  // semana nem de BM depois de pago)
+  const considerada = PRIMARIAS.map(() => null);
+  for (const [fid, etapa, c] of marcasConsideradas(estado.config)) {
+    const e = IDX[etapa];
+    for (const pid of fornoPorId[fid].prims) {
+      const i = primariaPorId[pid].idx;
+      if (feitas[i][e] && feitas[i][e] <= c.data) continue;
+      if (!feitas[i][e]) (considerada[i] ||= new Array(N_ETAPAS).fill(false))[e] = true;
+      feitas[i][e] = c.data;
+    }
+  }
   // etapa mais avançada do mapa em cada primária (-1 = nada); índice dentro de I_MAPA
-  const nivel = feitas.map((f) => {
+  const nivel = reais.map((f) => {
     for (let k = I_MAPA.length - 1; k >= 0; k--) if (f[I_MAPA[k]]) return k;
     return -1;
   });
@@ -236,7 +298,7 @@ export function calcular(estado) {
     }
   }
   const lancPorId = Object.fromEntries(estado.lancamentos.map((l) => [l.id, l]));
-  const calc = { versao: estado.versao, estado, feitas, quem, nivel, fornos, blocos, validos, lancPorId, andaimePrim, ultimoAndaime };
+  const calc = { versao: estado.versao, estado, feitas, reais, considerada, quem, nivel, fornos, blocos, validos, lancPorId, andaimePrim, ultimoAndaime };
   cache = { versao: estado.versao, calc };
   return calc;
 }
@@ -615,7 +677,7 @@ export function resumoAlvos(prims, etapaId) {
 export function primariasDoDia(calc, data, etapaId) {
   const e = IDX[etapaId];
   const bat = contratoAtivo().bateria;
-  return PRIMARIAS.filter((p) => p.bateria === bat && calc.feitas[p.idx][e] === data).map((p) => p.id);
+  return PRIMARIAS.filter((p) => p.bateria === bat && reaisDe(calc)[p.idx][e] === data).map((p) => p.id);
 }
 
 /**
@@ -721,7 +783,7 @@ function diaComServico(calc, data) {
     const bat = contratoAtivo().bateria;
     for (const p of PRIMARIAS) {
       if (p.bateria !== bat) continue;
-      for (const d of calc.feitas[p.idx]) if (d) dias.add(d);
+      for (const d of reaisDe(calc)[p.idx]) if (d) dias.add(d);
     }
     for (const o of calc.estado.ocorrencias || []) if (o.status !== 'cancelado') dias.add(o.data);
     diasComServico.set(calc, dias);
@@ -752,7 +814,7 @@ export function rdoDoDia(calc, data) {
     const fixo = calc.estado.rdos[d]?.materiais?.[m.id];
     if (fixo != null) return Number(fixo) || 0;
     const e = IDX[m.etapa];
-    return daBat.filter((p) => calc.feitas[p.idx][e] === d).length * m.porPrimaria;
+    return daBat.filter((p) => reaisDe(calc)[p.idx][e] === d).length * m.porPrimaria;
   };
   const ultimo = rdoUltimo(calc);
   const materiais = MATERIAIS.map((m) => {
@@ -763,7 +825,7 @@ export function rdoDoDia(calc, data) {
       for (let d = somarDias(ultimo.data, 1); d < data; d = somarDias(d, 1)) anterior += aplicadoNoDia(m, d);
     } else {
       const e = IDX[m.etapa];
-      anterior = daBat.filter((p) => calc.feitas[p.idx][e] && calc.feitas[p.idx][e] < data).length * m.porPrimaria;
+      anterior = daBat.filter((p) => reaisDe(calc)[p.idx][e] && reaisDe(calc)[p.idx][e] < data).length * m.porPrimaria;
     }
     return { ...m, anterior, aplicado, acumulado: anterior + aplicado, calculado: salvo?.materiais?.[m.id] == null };
   });
@@ -961,7 +1023,7 @@ export function producaoDiaria(calc, de, ate) {
   const serie = ETAPAS.map(() => new Array(dias.length).fill(0));
   for (const p of PRIMARIAS) {
     if (p.bateria !== bat) continue;
-    const f = calc.feitas[p.idx];
+    const f = reaisDe(calc)[p.idx];
     for (let e = 0; e < N_ETAPAS; e++) if (f[e] && pos[f[e]] !== undefined) serie[e][pos[f[e]]]++;
   }
   return { dias, serie };

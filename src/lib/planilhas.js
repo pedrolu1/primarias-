@@ -357,7 +357,8 @@ export function atualizarGestaoVisual(bytes, calc, { agora = new Date(), bateria
     if (!p) continue;
     resumo.linhas++;
     vistas.add(id);
-    const f = calc.feitas[p.idx];
+    // só o feito de verdade: etapa "considerada feita" no app não vira data na planilha
+    const f = (calc.reais || calc.feitas)[p.idx];
     const antes = resumo.celulas;
     par(r, 'L', 'M', f[IDX.demolicao]);
     par(r, 'O', 'P', f[IDX.assentamento]);

@@ -83,6 +83,14 @@ fornos da coqueria. Publicado em https://reframax-primarias.netlify.app (site
   para a planilha no próximo "Atualizar planilhas" e, até lá, a leitura da
   planilha não as desfaz de novo (em qualquer computador).
   Na Curva S, se o realizado do arquivo não é o do app, o app grava de novo.
+- **Considerar feito:** no detalhe do forno (clique no forno no Mapa do painel),
+  o planejador pode dar uma etapa como feita mesmo com primária pendente,
+  quando o cliente paga assim. Escolhe a etapa, a data (hoje por padrão) e o
+  motivo. As primárias que faltam contam como feitas nessa data na Curva S
+  (do app e do Excel), na medição, no avanço e nos indicadores; o mapa, o RDO,
+  a produção do dia e o Mapa Visual do Excel continuam mostrando só o que foi
+  feito de verdade. Se o serviço for feito depois, o forno continua contando
+  na data da marca. "Desfazer" tira a marca. Fica em `config.consideradas`.
 - **Sem internet:** o que for lançado (fotos inclusive) fica no aparelho e sobe
   sozinho quando a rede volta. O aviso no topo mostra "Sem internet", "Enviando"
   ou "Em dia".

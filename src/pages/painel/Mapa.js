@@ -21,6 +21,7 @@ export function paginaMapa(ctx) {
   const total = cont.reduce((s, n) => s + n, 0);
   const redesenhar = () => ctx.redesenhar();
   const abrir = (fid) => abrirForno(fid, {
+    quemConsidera: leitura ? null : perfil.nome,
     aoChecklist: (f) => abrirChecklistFotos(f, { perfil, modo: leitura ? 'leitura' : 'gestao' }),
     aoCancelar: leitura ? null : (l) => {
       const motivo = prompt('Motivo do cancelamento (fica registrado):');
