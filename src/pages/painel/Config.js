@@ -44,15 +44,13 @@ function cartaoDesfeitas(calc, pode, redesenhar) {
   const trazer = async () => {
     const itens = marcados.flatMap((f) => f.itens);
     if (!itens.length || trazendo) return;
-    if (!confirm(`Trazer de volta ${itens.length} ${itens.length === 1 ? 'data' : 'datas'} de ${marcados.length} ${marcados.length === 1 ? 'forno' : 'fornos'}?\n\nOs lançamentos voltam a contar no app e as datas são gravadas de novo na Gestão Visual, nas células vazias.`)) return;
+    if (!confirm(`Trazer de volta ${itens.length} ${itens.length === 1 ? 'data' : 'datas'} de ${marcados.length} ${marcados.length === 1 ? 'forno' : 'fornos'}?\n\nOs lançamentos voltam a contar no app agora. Na Gestão Visual, as datas são gravadas de novo nas células vazias quando você apertar "Atualizar planilhas" em Documentos.`)) return;
     trazendo = true;
     redesenhar();
     try {
-      const mudancas = semAsDesfeitas(calc.estado.config, itens);
-      substituirConfig(mudancas);
-      const pronto = (c) => !itens.some((i) => [].concat(c?.estado.config?.apagadasNaPlanilha?.[i.chave] || []).includes(i.data));
-      const gravou = await regravarDesfeitas(itens.flatMap((i) => i.ids), pronto);
-      toast(gravou ? 'Pronto. As datas voltaram para o app e estão sendo gravadas na Gestão Visual.' : 'As datas voltaram para o app. Elas vão para a Gestão Visual quando o painel abrir com a pasta conectada.', 'ok', 7000);
+      substituirConfig(semAsDesfeitas(calc.estado.config, itens));
+      await regravarDesfeitas(itens.flatMap((i) => i.ids));
+      toast('Pronto. As datas voltaram a contar no app e vão para a Gestão Visual quando você apertar "Atualizar planilhas" em Documentos.', 'ok', 8000);
     } finally {
       trazendo = false;
       redesenhar();
@@ -61,7 +59,7 @@ function cartaoDesfeitas(calc, pode, redesenhar) {
   return el('section', { class: 'cartao' }, [
     el('div', { class: 'cartao-topo' }, [el('div', {}, [
       el('h3', {}, 'Datas que a planilha desfez'),
-      el('p', {}, `São ${total(fornos)} datas de lançamentos que o app gravou na Gestão Visual e depois sumiram dela. Por isso o app parou de contar esses lançamentos. Marque o que deve voltar: o app volta a contar e grava as datas de novo na planilha. Desmarque o que você apagou de propósito.`)
+      el('p', {}, `São ${total(fornos)} datas de lançamentos que o app gravou na Gestão Visual e depois sumiram dela. Por isso o app parou de contar esses lançamentos. Marque o que deve voltar: o app volta a contar e, no próximo "Atualizar planilhas", grava as datas de novo na planilha. Desmarque o que você apagou de propósito.`)
     ])]),
     el('div', { class: 'desfeitas-lista' }, fornos.map((f) => el('label', { class: 'desfeita' }, [
       el('input', {

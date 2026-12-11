@@ -1,6 +1,7 @@
 // Documentos: os PDFs (mapa, Curva S, checklist com fotos, espelho da medição
-// e RDO) e as planilhas de controle preenchidas pelo app. A planilha é
-// escolhida uma vez e fica guardada neste aparelho; a cada clique o app
+// e RDO) e as planilhas de controle preenchidas pelo app. Com a pasta
+// primarias conectada, as planilhas são gravadas todas juntas pelo botão
+// "Atualizar planilhas"; sem ela, cada planilha é escolhida uma vez e o app
 // devolve uma cópia atualizada, com fórmulas, gráficos e macros intactos.
 import { el } from '../../base/dom.js';
 import { legendaEtapas, statusChip } from '../../components/base.js';
@@ -54,15 +55,23 @@ export function paginaDocumentos(ctx) {
     const modelo = modeloGuardado(tipo);
     const gerando = estaOcupado(`excel-${tipo}`);
     if (naPasta) {
+      // Mapa Visual, Curva S, RDO e checklist vão juntos, pelo botão do cartão da pasta
+      const peloBotao = tipo !== 'resumo';
       return el('div', { class: 'doc-excel' }, [
         el('div', { class: 'doc-excel-info' }, [
           el('span', { class: 'doc-excel-icone', html: ic.pasta(20) }),
-          el('div', {}, [el('strong', {}, `Planilha ${m.nome}`), el('small', {}, `Na pasta: ${naPasta.caminho}${naPasta.aberto ? ' · aberta no Excel' : ''}`)])
+          el('div', {}, [
+            el('strong', {}, `Planilha ${m.nome}`),
+            el('small', {}, `Na pasta: ${naPasta.caminho}${naPasta.aberto ? ' · aberta no Excel' : ''}`),
+            peloBotao ? el('small', {}, 'Vai para a planilha pelo botão "Atualizar planilhas", no cartão da pasta, junto com as outras.') : null
+          ])
         ]),
         extra,
-        el('div', { class: 'toolbar' }, [
-          el('button', { class: 'btn btn-primary btn-sm', type: 'button', disabled: gerando, onclick: () => gerarExcel(tipo, calc, opcoes) }, [el('span', { html: gerando ? '' : ic.download(15), class: gerando ? 'spinner' : '', style: { display: 'inline-flex' } }), gerando ? 'Gravando…' : 'Gravar na pasta agora'])
-        ])
+        peloBotao
+          ? null
+          : el('div', { class: 'toolbar' }, [
+              el('button', { class: 'btn btn-primary btn-sm', type: 'button', disabled: gerando, onclick: () => gerarExcel(tipo, calc, opcoes) }, [el('span', { html: gerando ? '' : ic.download(15), class: gerando ? 'spinner' : '', style: { display: 'inline-flex' } }), gerando ? 'Gravando…' : 'Gravar na pasta agora'])
+            ])
       ]);
     }
     return el('div', { class: 'doc-excel' }, [

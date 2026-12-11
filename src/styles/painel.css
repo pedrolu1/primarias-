@@ -195,6 +195,9 @@ table.data-table.tabela-estreita { min-width: 0; }
   .indicador .num { font-size: 32px; }
 }
 
+/* celular: o indicador da pasta fica só com o ícone (a cor diz o estado; o texto vai no title) */
+@media (max-width: 480px) { .pasta-chip .chip-texto { display: none; } }
+
 /* ---- Impressão do RDO ---- */
 @media print {
   body { background: #fff; }
@@ -327,6 +330,18 @@ table.data-table.tabela-estreita { min-width: 0; }
 .pasta-linha.erro .pasta-ponto { background: #ef5b4c; }
 .pasta-chip { cursor: pointer; font: inherit; }
 .pasta-backups .toolbar { margin-top: 8px; }
+.pasta-botao { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 12px 14px; border-radius: var(--r-lg); background: var(--bg-3); border: 1px solid var(--border-soft); }
+.pasta-botao > .btn { flex: none; }
+.pasta-botao > div { flex: 1 1 260px; min-width: 0; }
+.pasta-botao p { font-size: 13px; line-height: 1.45; color: var(--text-1); }
+.pasta-botao small { display: block; margin-top: 4px; font-size: 12px; }
+.pasta-resultado { display: grid; gap: 6px; padding: 12px 14px; border-radius: var(--r-md); border: 1px solid var(--border); background: var(--bg-3); }
+.pasta-resultado strong { font-size: 14px; }
+.pasta-resultado p, .pasta-resultado li { font-size: 13px; line-height: 1.45; color: var(--text-1); }
+.pasta-resultado ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.pasta-resultado.ok { border-color: rgba(31, 154, 58, 0.45); background: rgba(31, 154, 58, 0.1); }
+.pasta-resultado.alerta { border-color: rgba(255, 204, 77, 0.55); background: rgba(255, 204, 77, 0.12); }
+.pasta-resultado.erro { border-color: rgba(239, 91, 76, 0.55); background: rgba(239, 91, 76, 0.1); }
 .versao-antiga { display: grid; gap: 8px; padding: 12px 14px; border-radius: var(--r-md); border: 1px solid rgba(255, 204, 77, 0.55); background: rgba(255, 204, 77, 0.12); }
 .versao-antiga strong { font-size: 14.5px; }
 .versao-antiga p { font-size: 13.5px; line-height: 1.45; color: var(--text-1); }

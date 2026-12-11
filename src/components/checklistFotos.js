@@ -96,11 +96,10 @@ export function abrirChecklistFotos(fid, { perfil, modo = 'campo' }) {
           try {
             const numero = await aprovarChecklist(fid, perfil.nome, proximoNumeroChecklist(calc) - 1);
             tocar('forno');
-            // com a pasta conectada, a aba do forno vai para a planilha de checklist logo em seguida
+            // com a pasta conectada, a aba do forno vai para a planilha de checklist pelo botão
             const pasta = await import('../lib/pasta.js').catch(() => null);
             const naPasta = pasta?.arquivoNaPasta('checklist');
-            toast(`Checklist nº ${numero} aprovado.${naPasta ? ' A aba do forno vai para a planilha de checklist em instantes.' : ''}`, 'ok', naPasta ? 6000 : undefined);
-            if (naPasta) setTimeout(() => pasta.sincronizar(), 2500);
+            toast(`Checklist nº ${numero} aprovado.${naPasta ? ' A aba do forno vai para a planilha de checklist quando você apertar "Atualizar planilhas" em Documentos.' : ''}`, 'ok', naPasta ? 7000 : undefined);
           } catch {
             botao.disabled = false;
             toast('Para aprovar precisa de internet (o número não pode repetir). Tente de novo.', 'error', 6000);

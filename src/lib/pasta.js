@@ -1,19 +1,23 @@
 // A pasta primarias no PC do planejador (Chrome ou Edge): escolhida uma vez,
-// fica guardada neste aparelho. Com o painel aberto, a cada minuto o app olha
-// as planilhas: o que mudou nelas vem para o app e o que mudou no app vai
-// para elas (no máximo a cada 10 minutos por arquivo, ou na hora pelo botão).
+// fica guardada neste aparelho. O app não lê nem grava as planilhas sozinho:
+// tudo acontece quando o planejador aperta "Atualizar planilhas" (página
+// Documentos). Aí ele confere todas, traz o que mudou no Excel, guarda os
+// backups e grava em todas; se uma não estiver ok, não grava em nenhuma.
+// Fora do botão, o app só olha a lista de arquivos (quais achou e se estão
+// abertos no Excel), sem abrir nenhum.
 import { lerValor, guardarValor } from './modelos.js';
 import { salvarBase, salvarConfig, substituirConfig, lerFotos } from './banco.js';
 import { fotoParaPlanilha } from './fotos.js';
-import { TIPOS_PASTA } from './tiposPasta.js';
 
 // a leitura das planilhas (e o fflate) só carrega quando a pasta é usada
-const sincronia = () => import('./sincronia.js');
+let modulo = null;
+const sincronia = async () => (modulo ||= await import('./sincronia.js'));
 
 const CHAVE_PASTA = 'pasta-primarias';
 const CHAVE_META = 'pasta-meta';
 const CHAVE_BACKUP = 'pasta-backups';
-const A_CADA = 60 * 1000;
+// depois de gravar, o app olha de novo se alguém salvou por cima (Excel aberto em outro lugar)
+const VIGIAR_EM = [30 * 1000, 2 * 60 * 1000];
 
 /**
  * Na versão de teste (demonstração) a pasta fica desligada: os dados de
@@ -28,10 +32,12 @@ const estado = {
   pasta: null, // FileSystemDirectoryHandle
   permissao: 'nenhuma', // nenhuma | prompt | granted | denied
   achados: {},
-  relatorio: {},
-  ultima: null,
-  rodando: false,
+  rodando: false, // o botão está trabalhando
   erro: null,
+  // o que o último aperto do botão fez: { etapa, ok, tipos, problemas, quando }
+  resultado: null,
+  // planilhas que mudaram logo depois da gravação (alguém salvou por cima)
+  mexidas: [],
   // pasta dos backups (fora da pasta das planilhas), escolhida pelo planejador
   pastaBackup: null,
   permissaoBackup: 'nenhuma',
@@ -39,7 +45,7 @@ const estado = {
 };
 let meta = {};
 let obterCalc = null;
-let relogio = null;
+let vigias = [];
 const ouvintes = new Set();
 
 export const estadoPasta = () => estado;
@@ -58,7 +64,7 @@ async function verPermissaoBackup(pedir = false) {
   return estado.permissaoBackup;
 }
 
-/** O que a sincronização precisa saber da pasta dos backups (null: _backup_app). */
+/** O que o botão precisa saber da pasta dos backups (null: _backup_app). */
 const destinoBackup = () => (estado.pastaBackup ? { dir: estado.pastaBackup, pronto: estado.permissaoBackup === 'granted' } : null);
 
 async function verPermissao(pedir = false) {
@@ -79,36 +85,63 @@ export async function iniciarPasta(calcAtual) {
     estado.pastaBackup = (await lerValor(CHAVE_BACKUP)) || null;
     meta = (await lerValor(CHAVE_META)) || {};
     estado.carregada = true;
+    document.addEventListener('visibilitychange', aoVoltar);
   }
   await verPermissaoBackup();
-  if (estado.pasta && (await verPermissao()) === 'granted') ligar();
+  if (estado.pasta && (await verPermissao()) === 'granted') await olharPasta();
+  avisar();
+}
+// ao voltar para o painel: a permissão das pastas pode ter caído enquanto a aba estava escondida
+const aoVoltar = async () => {
+  if (document.visibilityState !== 'visible' || estado.rodando) return;
+  await verPermissaoBackup().catch(() => {});
+  if (estado.pasta && estado.permissao === 'granted') await olharPasta();
+  else avisar();
+};
+
+/**
+ * Só a lista de arquivos (quais planilhas achou, se estão abertas no Excel),
+ * para a tela mostrar antes do botão. Não abre nenhuma planilha.
+ */
+export async function olharPasta() {
+  if (!estado.pasta || estado.permissao !== 'granted' || estado.rodando) return;
+  try {
+    const { acharPlanilhas } = await sincronia();
+    estado.achados = await acharPlanilhas(estado.pasta);
+    estado.erro = null;
+  } catch (err) {
+    erroDaPasta(err);
+  }
   avisar();
 }
 
-function ligar() {
-  if (relogio) return;
-  relogio = setInterval(() => sincronizar(), A_CADA);
-  document.addEventListener('visibilitychange', aoVoltar);
-  setTimeout(() => sincronizar(), 1500);
+function erroDaPasta(err) {
+  console.error(err);
+  if (err?.name === 'NotAllowedError') {
+    estado.permissao = 'prompt';
+    estado.erro = 'O navegador pediu a permissão da pasta de novo.';
+  } else if (err?.name === 'NotFoundError') {
+    estado.erro = 'A pasta não foi encontrada. Ela foi movida ou renomeada? Escolha de novo.';
+  } else {
+    estado.erro = 'Não consegui ler a pasta agora. Tente de novo em instantes.';
+  }
 }
-const aoVoltar = () => document.visibilityState === 'visible' && sincronizar();
 
 export async function escolherPasta() {
   if (!pastaSuportada()) return;
   try {
     const pasta = await window.showDirectoryPicker({ id: 'primarias', mode: 'readwrite' });
+    pararVigias();
     estado.pasta = pasta;
-    estado.relatorio = {};
+    estado.resultado = null;
+    estado.mexidas = [];
     meta = {};
     await guardarValor(CHAVE_PASTA, pasta);
     await guardarValor(CHAVE_META, meta);
     await verPermissao(true);
     estado.erro = null;
     avisar();
-    if (estado.permissao === 'granted') {
-      ligar();
-      await sincronizar({ forcar: true });
-    }
+    if (estado.permissao === 'granted') await olharPasta();
   } catch (err) {
     estado.erro = motivoAoEscolher(err);
     avisar();
@@ -132,8 +165,7 @@ export async function reconectarPasta() {
       estado.erro = null;
       // a dos backups também; se o navegador não perguntar junto, aparece o botão dela
       if (estado.pastaBackup && estado.permissaoBackup !== 'granted') await verPermissaoBackup(true).catch(() => {});
-      ligar();
-      await sincronizar();
+      await olharPasta();
     } else estado.erro = 'O navegador não liberou a pasta. Clique em "Reconectar a pasta" e escolha "Permitir" (ou "Editar arquivos").';
   } catch (err) {
     estado.erro = motivoAoEscolher(err);
@@ -159,21 +191,17 @@ export async function escolherPastaBackup() {
     estado.erroBackup = null;
     await guardarValor(CHAVE_BACKUP, pasta);
     await verPermissaoBackup(true);
-    avisar();
-    await sincronizar();
   } catch (err) {
     if (err?.name !== 'AbortError') estado.erroBackup = motivoAoEscolher(err);
-    avisar();
   }
+  avisar();
 }
 
 /** Depois de recarregar a página, a pasta dos backups também precisa de um clique. */
 export async function liberarPastaBackup() {
   try {
-    if ((await verPermissaoBackup(true)) === 'granted') {
-      estado.erroBackup = null;
-      await sincronizar();
-    } else estado.erroBackup = 'O navegador não liberou a pasta dos backups. Clique de novo e escolha "Permitir" (ou "Editar arquivos").';
+    if ((await verPermissaoBackup(true)) === 'granted') estado.erroBackup = null;
+    else estado.erroBackup = 'O navegador não liberou a pasta dos backups. Clique de novo e escolha "Permitir" (ou "Editar arquivos").';
   } catch (err) {
     estado.erroBackup = motivoAoEscolher(err);
   }
@@ -188,41 +216,59 @@ export async function esquecerPastaBackup() {
 }
 
 export async function esquecerPasta() {
-  clearInterval(relogio);
-  relogio = null;
-  document.removeEventListener('visibilitychange', aoVoltar);
-  Object.assign(estado, { pasta: null, permissao: 'nenhuma', achados: {}, relatorio: {}, ultima: null, erro: null });
+  pararVigias();
+  Object.assign(estado, { pasta: null, permissao: 'nenhuma', achados: {}, resultado: null, mexidas: [], erro: null });
   meta = {};
   await guardarValor(CHAVE_PASTA, null);
   await guardarValor(CHAVE_META, {});
   avisar();
 }
 
-export async function sincronizar({ forcar = false } = {}) {
-  if (!estado.pasta || estado.permissao !== 'granted' || estado.rodando || !obterCalc?.()) return null;
+/** Espera o cálculo do app mostrar a mudança que acabou de ir para o banco. */
+async function esperarCalc(pronto, limite = 5000) {
+  for (let t = 0; t < limite && !pronto(obterCalc?.()); t += 200) await new Promise((ok) => setTimeout(ok, 200));
+}
+
+/**
+ * O botão "Atualizar planilhas". Pede no mesmo clique as permissões que
+ * faltarem (pasta e pasta dos backups), confere todas as planilhas e só grava
+ * se todas estiverem ok. Devolve o resultado (também em estado.resultado).
+ */
+export async function atualizarPlanilhas() {
+  if (estado.rodando || !estado.pasta || !obterCalc?.()) return null;
   estado.rodando = true;
   avisar();
   try {
-    const { sincronizarPasta } = await sincronia();
-    await verPermissaoBackup();
-    const r = await sincronizarPasta(estado.pasta, obterCalc, acoes, meta, { forcar, backup: destinoBackup() });
+    // o navegador só pergunta dentro do clique: primeiro as permissões
+    if (estado.permissao !== 'granted' && (await verPermissao(true)) !== 'granted') {
+      estado.erro = 'O navegador não liberou a pasta. Aperte de novo e escolha "Permitir" (ou "Editar arquivos").';
+      return null;
+    }
+    estado.erro = null;
+    if (estado.pastaBackup) await verPermissaoBackup(true);
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      estado.resultado = { etapa: 'conferiu', ok: false, tipos: {}, problemas: [{ tipo: null, texto: 'Sem internet: o app precisa do banco para conferir as planilhas. Aperte de novo quando a internet voltar.' }], quando: Date.now() };
+      return estado.resultado;
+    }
+    pararVigias();
+    const { atualizarPasta } = await sincronia();
+    const r = await atualizarPasta(estado.pasta, obterCalc, acoes, meta, {
+      backup: destinoBackup(),
+      // espera o cálculo do app refazer as contas com o que veio das planilhas
+      esperar: async (antes) => {
+        await new Promise((ok) => setTimeout(ok, 400));
+        await esperarCalc((c) => c && c !== antes);
+      }
+    });
     meta = r.meta;
     await guardarValor(CHAVE_META, meta);
     estado.achados = r.achados;
-    estado.relatorio = forcar ? r.relatorio : mesclar(estado.relatorio, r.relatorio);
-    estado.ultima = Date.now();
-    estado.erro = null;
-    return r;
+    estado.resultado = { etapa: r.etapa, ok: r.ok, tipos: r.tipos, problemas: r.problemas, quando: r.quando };
+    estado.mexidas = [];
+    vigiar(r.gravados);
+    return estado.resultado;
   } catch (err) {
-    console.error(err);
-    if (err?.name === 'NotAllowedError') {
-      estado.permissao = 'prompt';
-      estado.erro = 'O navegador pediu a permissão da pasta de novo.';
-    } else if (err?.name === 'NotFoundError') {
-      estado.erro = 'A pasta não foi encontrada. Ela foi movida ou renomeada? Escolha de novo.';
-    } else {
-      estado.erro = 'Não consegui ler a pasta agora. Tento de novo em um minuto.';
-    }
+    erroDaPasta(err);
     return null;
   } finally {
     estado.rodando = false;
@@ -230,20 +276,51 @@ export async function sincronizar({ forcar = false } = {}) {
   }
 }
 
-/** O que aconteceu fica na tela até a próxima novidade do mesmo arquivo. */
-function mesclar(antes, agora) {
-  const saida = {};
-  for (const [tipo, r] of Object.entries(agora)) {
-    const a = antes[tipo];
-    const novidade = r.importou || r.gravou || r.erro || r.aviso;
-    saida[tipo] = novidade || !a || a.caminho !== r.caminho ? { ...r, quando: Date.now() } : { ...a, aberto: r.aberto, aguardando: r.aguardando };
-  }
-  return saida;
+/**
+ * Depois de gravar, olha de novo cada arquivo: se mudou sem ser pelo app, o
+ * Excel (aberto em outro computador ou no Excel online) ou o OneDrive pode
+ * ter salvo uma versão por cima. Só avisa; não grava nada.
+ */
+function vigiar(gravados = []) {
+  pararVigias();
+  if (!gravados.length) return;
+  vigias = VIGIAR_EM.map((ms) => setTimeout(async () => {
+    const mexidas = [];
+    for (const g of gravados) {
+      try {
+        const f = await g.handle.getFile();
+        if (f.lastModified !== g.escrito) mexidas.push(g.nome);
+      } catch {
+        /* sumiu ou em uso: o próximo aperto do botão mostra */
+      }
+    }
+    if (mexidas.join('|') !== estado.mexidas.join('|')) {
+      estado.mexidas = mexidas;
+      avisar();
+    }
+  }, ms));
+}
+function pararVigias() {
+  vigias.forEach(clearTimeout);
+  vigias = [];
 }
 
 /** Arquivo da pasta para o tipo, se a pasta está pronta para gravar. */
 export function arquivoNaPasta(tipo) {
   return estado.permissao === 'granted' ? estado.achados[tipo] || null : null;
+}
+
+/** O que o app tem e ainda não foi para cada planilha ({} sem a pasta ou antes de carregar). */
+export function pendenciasDaPasta() {
+  const calc = obterCalc?.();
+  if (!modulo || !calc || estado.permissao !== 'granted') return {};
+  return modulo.pendencias(calc, meta, estado.achados);
+}
+
+/** Hora da última vez que o botão gravou as planilhas (pela Gestão Visual). */
+export function ultimaAtualizacao() {
+  const caminho = estado.achados?.gestao?.caminho;
+  return (caminho && meta[caminho]?.gravadoEm) || null;
 }
 
 /** Fotos de um forno, já no tamanho da planilha de checklist. */
@@ -254,7 +331,7 @@ async function fotosDoChecklist(fid) {
   return saida;
 }
 
-/** O que a sincronização usa do banco. */
+/** O que a pasta usa do banco. */
 const acoes = { salvarBase, salvarConfig, substituirConfig, fotosDoChecklist };
 
 /**
@@ -267,30 +344,19 @@ export function planilhaQueVoltou() {
   return v ? { caminho, ...v } : null;
 }
 
-/** Uma rodada em andamento grava a lista dela por cima: espera terminar antes de mexer. */
-async function esperarRodada(limite = 60000) {
-  for (let t = 0; t < limite && estado.rodando; t += 200) await new Promise((ok) => setTimeout(ok, 200));
-}
-
-/** Espera o cálculo do app mostrar a mudança que acabou de ir para o banco. */
-async function esperarCalc(pronto, limite = 5000) {
-  for (let t = 0; t < limite && !pronto(obterCalc?.()); t += 200) await new Promise((ok) => setTimeout(ok, 200));
-}
-
 /**
  * Decisão sobre a versão antiga: 'regravar' devolve à planilha as datas que
  * sumiram (e o que foi lançado depois); 'apaguei' confirma que foram apagadas
- * à mão, e esses lançamentos deixam de contar.
+ * à mão, e esses lançamentos deixam de contar. Em seguida o botão roda de novo.
  */
 export async function decidirPlanilhaVoltou(escolha) {
-  await esperarRodada();
+  if (estado.rodando) return;
   const v = planilhaQueVoltou();
   if (!v) return;
   const m = meta[v.caminho];
   if (escolha === 'regravar') {
     // o arquivo não tem o que sumiu: tudo isso volta para ele
     m.gravados = v.gravados;
-    delete m.assinatura;
   } else {
     const { juntarApagadas } = await sincronia();
     const mudancas = juntarApagadas(obterCalc().estado.config, v.novas);
@@ -301,48 +367,36 @@ export async function decidirPlanilhaVoltou(escolha) {
   delete m.voltou;
   await guardarValor(CHAVE_META, meta);
   avisar();
-  await sincronizar({ forcar: escolha === 'regravar' });
+  await atualizarPlanilhas();
 }
 
 /**
  * Datas desfeitas pela planilha que voltaram a contar (tela Configuração):
  * saem da lista do que já está na Gestão Visual, para a próxima leitura não
- * desfazer de novo antes de o app regravar, e a pasta grava em seguida.
+ * desfazer de novo, e vão para a planilha no próximo aperto do botão.
+ * Devolve true se a pasta está conectada neste computador.
  */
-export async function regravarDesfeitas(ids, pronto) {
+export async function regravarDesfeitas(ids) {
   const tirar = new Set(ids);
-  await esperarRodada();
   for (const m of Object.values(meta)) if (Array.isArray(m.gravados)) m.gravados = m.gravados.filter((id) => !tirar.has(id));
   await guardarValor(CHAVE_META, meta);
-  if (!estado.pasta || estado.permissao !== 'granted') return false;
-  await esperarCalc(pronto);
-  await sincronizar();
-  return true;
+  avisar();
+  return Boolean(estado.pasta);
 }
 
-/** Grava um tipo na pasta agora (botões da tela). Devolve o resultado ou lança erro com o motivo. */
-export async function gravarNaPasta(tipo, calc, opcoes = {}) {
+/**
+ * Grava o resumo da medição (botão do cartão dele, com o BM escolhido). As
+ * outras planilhas vão só pelo botão "Atualizar planilhas".
+ */
+export async function gravarResumoNaPasta(calc, opcoes = {}) {
+  if (estado.rodando) throw new Error('Espere o botão "Atualizar planilhas" terminar.');
   if (estado.permissao !== 'granted') throw new Error('Reconecte a pasta primarias antes.');
-  // relê a pasta para pegar o arquivo atual (e ver se está aberto no Excel)
-  const { acharPlanilhas, gravarTipo, registrarGravacao, opcoesDeGravacao } = await sincronia();
+  const { acharPlanilhas, gravarTipo } = await sincronia();
   estado.achados = await acharPlanilhas(estado.pasta);
-  const arq = estado.achados[tipo];
-  if (!arq) throw new Error(`Não achei a planilha ${TIPOS_PASTA[tipo].nome} na pasta.`);
-  if (tipo === 'checklist' && !opcoes.checklists) {
-    const o = await opcoesDeGravacao(tipo, calc, acoes);
-    if (!o) return { bytes: null, texto: '', arquivo: arq.nome };
-    opcoes = o;
-  }
-  await verPermissaoBackup();
+  const arq = estado.achados.resumo;
+  if (!arq) throw new Error('Não achei a planilha do resumo da medição na pasta.');
+  await verPermissaoBackup(true);
   const r = await gravarTipo(arq, calc, opcoes, new Date(), destinoBackup());
-  await registrarGravacao(r, calc, acoes);
-  if (r?.bytes) {
-    meta[arq.caminho] = { ...(meta[arq.caminho] || {}), escrito: r.modificado, gravadoEm: Date.now(), ...(r.gravados ? { gravados: r.gravados } : {}) };
-    // gravar a Gestão Visual pelo botão é o mesmo que escolher "regravar"
-    delete meta[arq.caminho].voltou;
-    await guardarValor(CHAVE_META, meta);
-    estado.relatorio = { ...estado.relatorio, [tipo]: { arquivo: arq.nome, caminho: arq.caminho, gravou: r.texto, quando: Date.now() } };
-    avisar();
-  }
+  avisar();
   return { ...r, arquivo: arq.nome };
 }

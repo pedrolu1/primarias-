@@ -171,6 +171,8 @@ export function montarPainel(root, { perfil, menuDemo, trocarVisao }) {
   const parar = assinar((estado) => {
     sinc.atualizar(estado);
     calc = calcular(estado);
+    // o indicador da pasta mostra o que ainda não foi para as planilhas
+    if (pararPasta) pasta.atualizar();
     mudou = new Set();
     if (nivelAnterior) calc.nivel.forEach((n, i) => n > nivelAnterior[i] && mudou.add(i));
     nivelAnterior = calc.nivel.slice();
