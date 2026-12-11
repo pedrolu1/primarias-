@@ -27,7 +27,7 @@ export function paginaVisao({ calc, perfil, leitura, mudou, ir }) {
   const ckEnviados = Object.values(checklists(calc)).filter((c) => c.status === 'enviado').length;
   const curva = sem.bm;
   const rdo = rdoDoDia(calc, hj);
-  const abrir = (fid) => abrirForno(fid, { aoChecklist: (f) => abrirChecklistFotos(f, { perfil, modo: leitura ? 'leitura' : 'gestao' }) });
+  const abrir = (fid) => abrirForno(fid, { quemConsidera: leitura ? null : perfil.nome, aoChecklist: (f) => abrirChecklistFotos(f, { perfil, modo: leitura ? 'leitura' : 'gestao' }) });
 
   const indicadores = el('div', { class: 'indicadores' }, [
     indicador('Avanço físico', pct(fisico), fisico, `pelas etapas do serviço · bateria ${bat}`),

@@ -346,6 +346,14 @@ table.data-table.tabela-estreita { min-width: 0; }
 .versao-antiga strong { font-size: 14.5px; }
 .versao-antiga p { font-size: 13.5px; line-height: 1.45; color: var(--text-1); }
 
+/* detalhe do forno: etapa considerada feita (o cliente paga mesmo com pendência) */
+.considerada { display: grid; grid-template-columns: 26px 1fr auto; gap: 10px; align-items: center; padding: 10px 12px; border-radius: var(--r-md); border: 1px dashed rgba(31, 154, 58, 0.55); background: rgba(31, 154, 58, 0.08); }
+.considerada-marca { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; border: 1.5px dashed #7fe39a; color: #7fe39a; }
+.considerada strong { display: block; font-size: 14px; }
+.considerada small { font-size: 12.5px; color: var(--text-2); }
+.considerar-form { display: grid; gap: 12px; padding: 14px; border-radius: var(--r-md); border: 1px solid var(--border); background: var(--bg-2); }
+.considerar-form p { font-size: 13px; line-height: 1.45; }
+
 /* ---- Datas desfeitas pela planilha (Configuração) ---- */
 .desfeitas-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
 .desfeita { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 10px 12px; border-radius: var(--r-md); background: var(--bg-3); border: 1px solid var(--border-soft); cursor: pointer; }

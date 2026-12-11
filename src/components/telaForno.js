@@ -5,7 +5,7 @@ import { el } from '../base/dom.js';
 import { abrirFolha, cel, statusChip } from './base.js';
 import { ic, iconeEtapa } from '../lib/icones.js';
 import { ETAPAS, ETAPAS_MAPA, LADOS, SLOTS_FOTO, fornoPorId, primariaPorId, noMeio, rotulo } from '../data/obra.js';
-import { calcular, checklists, proximaDoLado, idxsDoForno } from '../lib/calculo.js';
+import { calcular, checklists, proximaDoLado, idxsDoForno, reaisDe } from '../lib/calculo.js';
 import { assinar } from '../lib/banco.js';
 import { curta, completa } from '../lib/datas.js';
 import { abrirLancamento } from './lancar.js';
@@ -49,12 +49,15 @@ export function abrirTelaForno(fid, { perfil, leitura = false }) {
     };
 
     const linhaDoTempo = el('div', { class: 'linha-tempo compacta' }, ETAPAS.map((e, k) => {
-      const datas = idxs.map((i) => calc.feitas[i][k]).filter(Boolean).sort();
+      const datas = idxs.map((i) => reaisDe(calc)[i][k]).filter(Boolean).sort();
       const total = 6;
-      const classe = datas.length === total ? 'feita' : datas.length ? 'parcial' : '';
+      // etapa considerada feita pelo planejador (o cliente paga mesmo com pendência)
+      const consideradas = idxs.filter((i) => calc.considerada?.[i]?.[k]).length;
+      const classe = datas.length + consideradas === total ? 'feita' : datas.length ? 'parcial' : '';
+      const texto = datas.length === total ? 'Concluída' : consideradas ? (datas.length ? `${datas.length} de 6 feitas · considerada feita pelo planejamento` : 'Considerada feita pelo planejamento') : datas.length ? `${datas.length} de 6 primárias` : 'Ainda não';
       return el('div', { class: `lt-item cor-${e.id} ${classe}` }, [
-        el('span', { class: 'lt-marca', html: datas.length === total ? ic.check(15) : iconeEtapa(e.id, 14) }),
-        el('div', {}, [el('strong', {}, e.nome), el('span', {}, datas.length === total ? 'Concluída' : datas.length ? `${datas.length} de 6 primárias` : 'Ainda não')]),
+        el('span', { class: 'lt-marca', html: datas.length + consideradas === total ? ic.check(15) : iconeEtapa(e.id, 14) }),
+        el('div', {}, [el('strong', {}, e.nome), el('span', {}, texto)]),
         el('span', { class: 'data' }, datas.length ? (datas[0] === datas[datas.length - 1] ? curta(datas[0]) : `${curta(datas[0])} a ${curta(datas[datas.length - 1])}`) : '')
       ]);
     }));
