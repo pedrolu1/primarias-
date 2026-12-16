@@ -2,6 +2,7 @@
 // agrupado por BM, com previsto e replanejado da planilha e o realizado dos
 // lançamentos. O previsto se muda no Excel; a sincronização traz para o app.
 import { el } from '../../base/dom.js';
+import { num } from '../../base/format.js';
 import { segmented } from '../../base/ui.js';
 import { graficoCurvaS } from '../../components/curvaS.js';
 import { graficoBms } from '../../components/graficos.js';
@@ -11,7 +12,7 @@ import { curta, rotuloBm, completa, hoje } from '../../lib/datas.js';
 
 let modo = 'numero';
 const qtd = (n) => `${n} forno${n === 1 ? '' : 's'}`;
-const pct = (v) => (v == null || !Number.isFinite(v) ? '' : `${(v * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`);
+const pct = (v) => (v == null || !Number.isFinite(v) ? '' : `${num(v * 100)}%`);
 
 export function carimboAgora() {
   const d = new Date();

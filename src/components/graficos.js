@@ -3,6 +3,7 @@
 import { el, svg } from '../base/dom.js';
 import { ETAPAS } from '../data/obra.js';
 import { curta } from '../lib/datas.js';
+import { num } from '../base/format.js';
 
 /**
  * O gráfico é redesenhado na largura real do cartão (o texto fica sempre do
@@ -21,7 +22,7 @@ export function responsivo(construir, rotulo, { largMin = 320 } = {}) {
   ro.observe(caixa);
   return caixa;
 }
-const pct = (v) => `${(v * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
+const pct = (v) => `${num(v * 100)}%`;
 
 let dica;
 export function mostrarDica(evt, titulo, linhas) {

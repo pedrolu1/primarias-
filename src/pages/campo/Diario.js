@@ -17,6 +17,7 @@ import { vibrar, tocar } from '../../lib/efeitos.js';
 import { toast } from '../../base/toast.js';
 
 let dia = null;
+let diaAberto = null; // o "hoje" de quando a tela abriu: virou o dia, volta para hoje
 let tipo = 'ocorrencia';
 let rascunho = '';
 let blocoSopragem = null;
@@ -47,7 +48,7 @@ function atalhos(t, bloco) {
 
 export function paginaDiario(ctx) {
   const { calc, perfil } = ctx;
-  dia ||= hoje();
+  if (diaAberto !== hoje()) dia = diaAberto = hoje();
   const r = rdoDoDia(calc, dia);
   const aberto = r.status === 'rascunho';
   const bloco = blocosDa(contratoAtivo().bateria).find((bl) => !calc.blocos[bl].concluidoEm) || '';

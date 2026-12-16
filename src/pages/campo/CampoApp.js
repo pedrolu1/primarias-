@@ -17,6 +17,7 @@ import { retomarCamera } from '../../components/camera.js';
 import { abrirChecklistFotos } from '../../components/checklistFotos.js';
 import { FORNOS } from '../../data/obra.js';
 import { toast } from '../../base/toast.js';
+import { hoje } from '../../lib/datas.js';
 
 const PAGINAS = { hoje: paginaHoje, mapa: paginaMapa, fotos: paginaFotos, diario: paginaDiario, perfil: paginaPerfil };
 
@@ -26,6 +27,7 @@ export function montarCampo(root, { perfil, menuDemo, trocarVisao }) {
   let mudou = new Set();
   let nivelAnterior = null;
   let pendente = false;
+  let diaDesenhado = null;
 
   const conteudo = el('main', { class: 'campo-conteudo entrando' });
   setTimeout(() => conteudo.classList.remove('entrando'), 600);
@@ -88,6 +90,7 @@ export function montarCampo(root, { perfil, menuDemo, trocarVisao }) {
 
   function desenhar() {
     pendente = false;
+    diaDesenhado = hoje();
     const s = numerosPessoa(calc, perfil.uid);
     perfilBotao.classList.toggle('ativo', rota === 'perfil');
     Object.entries(navItens).forEach(([id, b]) => b.classList.toggle('ativo', id === rota));
@@ -110,8 +113,20 @@ export function montarCampo(root, { perfil, menuDemo, trocarVisao }) {
     toast('O Android fechou o app enquanto a câmera do celular estava aberta, por falta de memória livre, e a foto não chegou. Tire de novo pela câmera do app.', 'info', 10000);
   }
 
+  // o app ficou aberto de um dia para o outro (no celular, em segundo plano):
+  // a tela de hoje e o diário passam para o dia novo sem esperar um lançamento
+  const aoVirarODia = () => {
+    if (document.hidden || !calc || diaDesenhado === hoje()) return;
+    if (digitando()) pendente = true;
+    else desenhar();
+  };
+  document.addEventListener('visibilitychange', aoVirarODia);
+  const relogio = setInterval(aoVirarODia, 60000);
+
   return () => {
     parar();
     window.removeEventListener('hashchange', aoMudarHash);
+    document.removeEventListener('visibilitychange', aoVirarODia);
+    clearInterval(relogio);
   };
 }

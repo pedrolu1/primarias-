@@ -9,6 +9,7 @@ import { db } from '../firebase.js';
 import { primariasDoAlvo } from '../../data/obra.js';
 import { somarDias, hoje } from '../datas.js';
 import { toast } from '../../base/toast.js';
+import { avisoPorQuadro } from './aviso.js';
 
 export const backend = 'firestore';
 const ouvintes = new Set();
@@ -19,11 +20,12 @@ let estado = {
 const carregou = { lancamentos: false, config: false };
 const pendentesPor = { lancamentos: 0, ocorrencias: 0, checklists: 0 };
 
+const avisar = avisoPorQuadro(() => ouvintes.forEach((cb) => cb(estado)));
 function mudar(parcial) {
   estado = { ...estado, ...parcial, versao: estado.versao + 1 };
   estado.pendentes = pendentesPor.lancamentos + pendentesPor.ocorrencias + pendentesPor.checklists;
   estado.carregado = carregou.lancamentos && carregou.config;
-  ouvintes.forEach((cb) => cb(estado));
+  avisar();
 }
 
 // Um erro que chega depois (ex.: regra de segurança recusou) é avisado; a

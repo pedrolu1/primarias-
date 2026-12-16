@@ -9,23 +9,30 @@ export async function comprimirFoto(arquivo, { legenda = '', maxLado = 1600, lim
   let lado = maxLado;
   let q = 0.78;
   let resultado = null;
-  for (let tentativa = 0; tentativa < 10; tentativa++) {
-    const esc = Math.min(1, lado / Math.max(larg, alt));
-    const w = Math.round(larg * esc);
-    const h = Math.round(alt * esc);
-    const tela = document.createElement('canvas');
-    tela.width = w;
-    tela.height = h;
-    const ctx = tela.getContext('2d');
-    ctx.drawImage(img, 0, 0, w, h);
-    if (legenda) carimbar(ctx, w, h, legenda);
-    const dataUrl = tela.toDataURL('image/jpeg', q);
-    resultado = { dataUrl, largura: w, altura: h, bytes: Math.round(dataUrl.length * 0.75) };
-    if (dataUrl.length <= limite) break;
-    if (q > 0.5) q -= 0.1;
-    else lado = Math.round(lado * 0.8);
+  // uma tela só para todas as tentativas, liberada no fim: no celular com pouca
+  // memória, várias telas de 1600 px ao mesmo tempo pesam
+  const tela = document.createElement('canvas');
+  try {
+    for (let tentativa = 0; tentativa < 10; tentativa++) {
+      const esc = Math.min(1, lado / Math.max(larg, alt));
+      const w = Math.round(larg * esc);
+      const h = Math.round(alt * esc);
+      tela.width = w;
+      tela.height = h;
+      const ctx = tela.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+      if (legenda) carimbar(ctx, w, h, legenda);
+      const dataUrl = tela.toDataURL('image/jpeg', q);
+      resultado = { dataUrl, largura: w, altura: h, bytes: Math.round(dataUrl.length * 0.75) };
+      if (dataUrl.length <= limite) break;
+      if (q > 0.5) q -= 0.1;
+      else lado = Math.round(lado * 0.8);
+    }
+  } finally {
+    img.close?.();
+    tela.width = 0;
+    tela.height = 0;
   }
-  img.close?.();
   return resultado;
 }
 
@@ -44,7 +51,10 @@ async function carregar(arquivo) {
       URL.revokeObjectURL(url);
       ok(img);
     };
-    img.onerror = falha;
+    img.onerror = (err) => {
+      URL.revokeObjectURL(url);
+      falha(err);
+    };
     img.src = url;
   });
 }
@@ -89,6 +99,7 @@ export async function fotoParaPlanilha(dataUrl, { maxLado = 1200, qualidade = 0.
     tela.getContext('2d').drawImage(img, 0, 0, tela.width, tela.height);
     img.close?.();
     const blob = await new Promise((ok) => tela.toBlob(ok, 'image/jpeg', qualidade));
+    tela.width = 0;
     if (!blob) return original;
     const menor = new Uint8Array(await blob.arrayBuffer());
     return menor.length < original.length ? menor : original;
