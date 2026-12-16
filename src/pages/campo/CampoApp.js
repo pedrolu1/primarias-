@@ -13,6 +13,10 @@ import { paginaMapa } from './Mapa.js';
 import { paginaFotos } from './Fotos.js';
 import { paginaDiario } from './Diario.js';
 import { paginaPerfil } from './Perfil.js';
+import { retomarCamera } from '../../components/camera.js';
+import { abrirChecklistFotos } from '../../components/checklistFotos.js';
+import { FORNOS } from '../../data/obra.js';
+import { toast } from '../../base/toast.js';
 
 const PAGINAS = { hoje: paginaHoje, mapa: paginaMapa, fotos: paginaFotos, diario: paginaDiario, perfil: paginaPerfil };
 
@@ -96,6 +100,14 @@ export function montarCampo(root, { perfil, menuDemo, trocarVisao }) {
     const ctx = { calc, perfil, stats: s, mudou, ir, redesenhar: () => desenhar(), lancar: (etapa, fornoId) => abrirLancamento({ perfil, etapa, fornoId }), trocarVisao };
     mount(conteudo, PAGINAS[rota](ctx));
     mostrarBlocoAtivo(conteudo);
+  }
+
+  // O Android fechou o navegador com a câmera do celular aberta (falta de
+  // memória) e o app abriu de novo do zero: volta ao checklist daquele forno.
+  const volta = retomarCamera();
+  if (volta && FORNOS.some((f) => f.id === volta.fid)) {
+    abrirChecklistFotos(volta.fid, { perfil, modo: 'campo' });
+    toast('O Android fechou o app enquanto a câmera do celular estava aberta, por falta de memória livre, e a foto não chegou. Tire de novo pela câmera do app.', 'info', 10000);
   }
 
   return () => {

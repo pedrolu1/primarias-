@@ -91,6 +91,15 @@ fornos da coqueria. Publicado em https://reframax-primarias.netlify.app (site
   a produção do dia e o Mapa Visual do Excel continuam mostrando só o que foi
   feito de verdade. Se o serviço for feito depois, o forno continua contando
   na data da marca. "Desfazer" tira a marca. Fica em `config.consideradas`.
+- **Câmera das fotos:** a foto do checklist é tirada pela câmera dentro do app
+  (`src/components/camera.js`), sem abrir a câmera do celular. A câmera do
+  celular é outro aplicativo, e com pouca memória livre o Android fecha o
+  navegador enquanto ela está aberta: o Chrome mostra "Devido à insuficiência de
+  memória, não foi possível concluir a operação anterior" e a foto se perde. Com
+  o celular deitado, o acelerômetro diz o lado e a foto é girada para ficar em
+  pé (o app instalado fica travado na vertical). Se o navegador não liberar a
+  câmera, o botão "Abrir a câmera do celular" continua disponível; nesse caminho,
+  se o Android fechar o app, ele abre de novo no mesmo checklist e avisa.
 - **Sem internet:** o que for lançado (fotos inclusive) fica no aparelho e sobe
   sozinho quando a rede volta. O aviso no topo mostra "Sem internet", "Enviando"
   ou "Em dia".

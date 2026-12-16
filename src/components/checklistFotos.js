@@ -11,6 +11,7 @@ import { SLOTS_FOTO, LADOS, rotulo, ITENS_CHECKLIST, SITUACOES_ITEM } from '../d
 import { calcular, checklists, proximoNumeroChecklist, dadosChecklist } from '../lib/calculo.js';
 import { assinar, assinarFotos, salvarFoto, enviarChecklist, devolverChecklist, aprovarChecklist, salvarItensChecklist } from '../lib/banco.js';
 import { comprimirFoto } from '../lib/fotos.js';
+import { tirarFoto } from './camera.js';
 import { completa } from '../lib/datas.js';
 import { autorDe } from '../lib/acesso.js';
 import { vibrar, tocar, comemorar } from '../lib/efeitos.js';
@@ -189,12 +190,11 @@ export function abrirChecklistFotos(fid, { perfil, modo = 'campo' }) {
     });
   }
 
+  // câmera dentro do app: abrir a câmera do celular faz o Android fechar o
+  // navegador quando falta memória, e a foto se perde (veja camera.js)
   function trocar(s) {
-    // a câmera pode demorar: o campo some depois que a foto chega (ou em 10 min)
-    const entrada = el('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'foto-entrada', onchange: (ev) => { tirar(s, ev.target.files[0]); entrada.remove(); } });
-    document.body.appendChild(entrada);
-    entrada.click();
-    setTimeout(() => entrada.remove(), 10 * 60 * 1000);
+    tirarFoto({ titulo: nomeFoto(s), detalhe: `${rotulo(fid)} · lado ${s.lado}`, exemplo: s.exemplo, lembrete: { fid, slot: s.id } })
+      .then((arquivo) => arquivo && tirar(s, arquivo));
   }
   return folha;
 }
