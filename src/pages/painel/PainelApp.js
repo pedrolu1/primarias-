@@ -22,6 +22,7 @@ import { paginaDesvios } from './Desvios.js';
 import { paginaConfig } from './Config.js';
 import { paginaDocumentos } from './Documentos.js';
 import { paginaUsuarios } from './Usuarios.js';
+import { hoje } from '../../lib/datas.js';
 
 const TODAS = [
   { id: 'visao', nome: 'Visão geral', icone: ic.grid(18), sub: 'Bateria em tempo real', pagina: paginaVisao },
@@ -47,6 +48,7 @@ export function montarPainel(root, { perfil, menuDemo, trocarVisao }) {
   let mudou = new Set();
   let nivelAnterior = null;
   let pendente = false;
+  let diaDesenhado = null;
   let rotaDesenhada = null;
 
   const conteudo = el('div', { class: 'desktop-content' });
@@ -182,6 +184,7 @@ export function montarPainel(root, { perfil, menuDemo, trocarVisao }) {
 
   function desenhar() {
     pendente = false;
+    diaDesenhado = hoje();
     const n = NAV.find((x) => x.id === rota);
     titulo.textContent = n.nome;
     subtitulo.textContent = n.sub;
@@ -201,10 +204,22 @@ export function montarPainel(root, { perfil, menuDemo, trocarVisao }) {
     mount(conteudo, [pagina]);
   }
 
+  // painel aberto de um dia para o outro: a visão, o RDO e as metas passam
+  // para o dia novo sem esperar um lançamento
+  const aoVirarODia = () => {
+    if (document.hidden || !calc || diaDesenhado === hoje()) return;
+    if (digitando()) pendente = true;
+    else desenhar();
+  };
+  document.addEventListener('visibilitychange', aoVirarODia);
+  const relogio = setInterval(aoVirarODia, 60000);
+
   return () => {
     parar();
     pararUsuarios?.();
     pararPasta?.();
     window.removeEventListener('hashchange', aoMudarHash);
+    document.removeEventListener('visibilitychange', aoVirarODia);
+    clearInterval(relogio);
   };
 }

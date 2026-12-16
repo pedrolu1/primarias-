@@ -3,6 +3,7 @@
 // o planejador em outra). Mesmas funções do banco do Firestore.
 import { SEED_DESVIOS } from '../../data/seed.js';
 import { primariasDoAlvo, SLOTS_FOTO } from '../../data/obra.js';
+import { avisoPorQuadro } from './aviso.js';
 
 const CHAVE = 'prim.demo.v2';
 const CHAVE_FOTO = 'prim.demo.foto.';
@@ -54,7 +55,7 @@ function gravar(mudar) {
   canal?.postMessage({ tipo: 'estado' });
   avisar();
 }
-const avisar = () => ouvintes.forEach((cb) => cb(estado));
+const avisar = avisoPorQuadro(() => ouvintes.forEach((cb) => cb(estado)));
 
 canal?.addEventListener('message', (e) => {
   if (e.data?.tipo === 'foto') return avisarFotos(e.data.fornoId);

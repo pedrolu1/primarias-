@@ -775,6 +775,27 @@ export function colunasRdo(atividades) {
   });
 }
 
+/**
+ * Quantas primárias da bateria do contrato terminaram cada etapa em cada dia
+ * (só o feito de verdade): [etapa] -> Map(dia -> quantidade). Calculado uma
+ * vez por estado; o RDO somava dia a dia varrendo a bateria inteira.
+ */
+const contagensPorDia = new WeakMap();
+function primariasPorDia(calc) {
+  let porEtapa = contagensPorDia.get(calc);
+  if (!porEtapa) {
+    porEtapa = Array.from({ length: N_ETAPAS }, () => new Map());
+    const bat = contratoAtivo().bateria;
+    const reais = reaisDe(calc);
+    for (const p of PRIMARIAS) {
+      if (p.bateria !== bat) continue;
+      reais[p.idx].forEach((d, e) => d && porEtapa[e].set(d, (porEtapa[e].get(d) || 0) + 1));
+    }
+    contagensPorDia.set(calc, porEtapa);
+  }
+  return porEtapa;
+}
+
 /** Dias que tiveram algum serviço lançado ou registrado (para numerar o RDO). */
 const diasComServico = new WeakMap();
 function diaComServico(calc, data) {
@@ -795,7 +816,6 @@ function diaComServico(calc, data) {
 export const temExpediente = (calc, data) => (diaUtil(data) && !FERIADOS.includes(data)) || Boolean(calc.estado.rdos?.[data]) || diaComServico(calc, data);
 
 export function rdoDoDia(calc, data) {
-  const bat = contratoAtivo().bateria;
   const salvo = calc.estado.rdos[data] || null;
   const etapas = ETAPAS.map((et) => {
     const prims = primariasDoDia(calc, data, et.id);
@@ -809,23 +829,26 @@ export function rdoDoDia(calc, data) {
 
   // materiais: o anterior continua o acumulado da última aba da planilha; o
   // aplicado sai dos lançamentos (ou do que o planejador corrigiu no RDO)
-  const daBat = PRIMARIAS.filter((p) => p.bateria === bat);
+  const porDia = primariasPorDia(calc);
   const aplicadoNoDia = (m, d) => {
     const fixo = calc.estado.rdos[d]?.materiais?.[m.id];
     if (fixo != null) return Number(fixo) || 0;
-    const e = IDX[m.etapa];
-    return daBat.filter((p) => reaisDe(calc)[p.idx][e] === d).length * m.porPrimaria;
+    return (porDia[IDX[m.etapa]].get(d) || 0) * m.porPrimaria;
   };
   const ultimo = rdoUltimo(calc);
   const materiais = MATERIAIS.map((m) => {
     const aplicado = aplicadoNoDia(m, data);
+    const doDia = porDia[IDX[m.etapa]];
     let anterior;
     if (ultimo.materiais?.[m.id] != null && data > ultimo.data) {
       anterior = Number(ultimo.materiais[m.id]) || 0;
-      for (let d = somarDias(ultimo.data, 1); d < data; d = somarDias(d, 1)) anterior += aplicadoNoDia(m, d);
+      // só dia com serviço ou com o material corrigido no RDO muda a soma
+      const dias = new Set([...doDia.keys(), ...Object.keys(calc.estado.rdos || {})]);
+      for (const d of dias) if (d > ultimo.data && d < data) anterior += aplicadoNoDia(m, d);
     } else {
-      const e = IDX[m.etapa];
-      anterior = daBat.filter((p) => reaisDe(calc)[p.idx][e] && reaisDe(calc)[p.idx][e] < data).length * m.porPrimaria;
+      let n = 0;
+      for (const [d, q] of doDia) if (d < data) n += q;
+      anterior = n * m.porPrimaria;
     }
     return { ...m, anterior, aplicado, acumulado: anterior + aplicado, calculado: salvo?.materiais?.[m.id] == null };
   });
@@ -922,10 +945,15 @@ function montarChecklists(calc) {
   const bat = contratoAtivo().bateria;
   const salvos = calc.estado.checklists || {};
   const concluidos = FORNOS.filter((f) => f.bateria === bat && calc.fornos[f.id].concluidoEm);
-  const fimDoBloco = (bl) => concluidos.filter((f) => f.bloco === bl).map((f) => calc.fornos[f.id].concluidoEm).sort().pop();
+  // última conclusão de cada bloco (calculada uma vez, não a cada comparação da ordenação)
+  const fim = {};
+  for (const f of concluidos) {
+    const d = calc.fornos[f.id].concluidoEm;
+    if (!fim[f.bloco] || d > fim[f.bloco]) fim[f.bloco] = d;
+  }
   const daPlanilha = concluidos
     .filter((f) => concluidosAntesDoApp.has(f.id) && !salvos[f.id])
-    .sort((a, b) => fimDoBloco(a.bloco).localeCompare(fimDoBloco(b.bloco)) || a.bloco.localeCompare(b.bloco) || a.forno - b.forno);
+    .sort((a, b) => fim[a.bloco].localeCompare(fim[b.bloco]) || a.bloco.localeCompare(b.bloco) || a.forno - b.forno);
   const mapa = {};
   daPlanilha.forEach((f, i) => {
     mapa[f.id] = { numero: i + 1, status: 'aprovado', fotos: {}, nFotos: 0, origem: 'planilha', concluidoEm: calc.fornos[f.id].concluidoEm };

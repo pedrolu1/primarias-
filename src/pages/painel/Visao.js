@@ -1,5 +1,6 @@
 // Visão geral: indicadores, a bateria ao vivo, o feed e as curvas.
 import { el } from '../../base/dom.js';
+import { num } from '../../base/format.js';
 import { legendaEtapas, statusChip, faixaAndamento } from '../../components/base.js';
 import { mapaBateria } from '../../components/mapa.js';
 import { feed } from '../../components/feed.js';
@@ -11,7 +12,7 @@ import { FORNOS, contratoAtivo } from '../../data/obra.js';
 import { avancoFisico, idxsDaBateria, semanaAtual, producaoDiaria, rdoDoDia, checklists, curvaContrato, andamento, metaDoPeriodo } from '../../lib/calculo.js';
 import { hoje, somarDias, rotuloBm, curta, completa } from '../../lib/datas.js';
 
-const pct = (v, casas = 1) => `${(v * 100).toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas })}%`;
+const pct = (v, casas = 1) => `${num(v * 100, casas, casas)}%`;
 
 export function paginaVisao({ calc, perfil, leitura, mudou, ir }) {
   const contrato = contratoAtivo();
@@ -78,9 +79,9 @@ export function paginaVisao({ calc, perfil, leitura, mudou, ir }) {
   ];
 }
 
-const inteiro = (n) => Math.round(n).toLocaleString('pt-BR');
+const inteiro = (n) => num(Math.round(n), 0);
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
-const fornos = (prims) => `${(prims / 6).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} fornos`;
+const fornos = (prims) => `${num(prims / 6)} fornos`;
 
 // Simulação da meta: só nesta tela, não fica salva. Vale enquanto o painel
 // estiver aberto, mesmo trocando de página.

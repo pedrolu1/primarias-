@@ -5,10 +5,11 @@
 import { el, svg } from '../base/dom.js';
 import { responsivo, mostrarDica, esconderDica } from './graficos.js';
 import { curta } from '../lib/datas.js';
+import { num } from '../base/format.js';
 
 export const CORES_CURVA = { previsto: '#000000', replanejado: '#7030A0', realizado: '#00B0F0', atual: '#ED7D31' };
-const fmtN = (v) => (v == null ? '' : Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 1 }));
-const fmtP = (v) => (v == null ? '' : `${(v * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`);
+const fmtN = (v) => (v == null ? '' : num(Number(v)));
+const fmtP = (v) => (v == null ? '' : `${num(v * 100)}%`);
 
 /**
  * curva: resultado de curvaContrato(calc).

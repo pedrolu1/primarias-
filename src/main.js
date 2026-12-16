@@ -31,10 +31,14 @@ let desmontar = null;
 let visao = null; // planejador/admin podem abrir o app do líder e voltar
 let telaLogin = 'entrar';
 let ultimo = null;
+// app montado agora (perfil + visão): o mesmo aviso de acesso não remonta tudo
+let aberto = null;
+const chaveDoApp = (perfil) => JSON.stringify([perfil, visao]);
 
-function trocarTela(fn) {
+function trocarTela(fn, chave = null) {
   desmontar?.();
   desmontar = null;
+  aberto = chave;
   fn();
 }
 
@@ -55,21 +59,29 @@ function mostrar(a) {
   }
   if (a.estado === 'negado') return trocarTela(() => aviso('Acesso não liberado', 'O administrador não liberou seu acesso ao Primárias. Fale com o planejamento.'));
   if (a.estado === 'trocar-senha') return trocarTela(() => novaSenha(a.perfil));
-  if (a.estado === 'ok') return abrirApp(a.perfil);
+  // ao abrir, o app grava o último acesso da pessoa e o cadastro dela avisa de
+  // novo (duas vezes): com o mesmo perfil, o app que já está aberto continua
+  if (a.estado === 'ok' && aberto !== chaveDoApp(a.perfil)) return abrirApp(a.perfil);
 }
 
 function abrirApp(perfil) {
   const campo = visao ? visao === 'campo' : Boolean(PAPEIS[perfil.papel]?.campo);
+  const chave = chaveDoApp(perfil);
+  aberto = chave;
   const carregar = campo ? import('./pages/campo/CampoApp.js').then((m) => m.montarCampo) : import('./pages/painel/PainelApp.js').then((m) => m.montarPainel);
   carregar.then((montar) => {
+    if (aberto !== chave) return; // outra tela abriu enquanto carregava
     trocarTela(() => {
       desmontar = montar(app, {
         perfil,
         menuDemo: modoDemo ? menuDemo : null,
         trocarVisao: PAPEIS[perfil.papel]?.gestao ? (v) => { visao = v; location.hash = ''; abrirApp(perfil); } : null
       });
-    });
-  }, () => toast('Não deu para abrir o app agora. Confira a internet e recarregue a página.', 'error', 10000));
+    }, chave);
+  }, () => {
+    if (aberto === chave) aberto = null; // o próximo aviso tenta de novo
+    toast('Não deu para abrir o app agora. Confira a internet e recarregue a página.', 'error', 10000);
+  });
 }
 
 // ---------------------------------------------------------------------------

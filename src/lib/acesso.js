@@ -60,9 +60,11 @@ export function mensagemDeErro(err) {
 export function observarAcesso(cb) {
   if (modoDemo) return observarDemo(cb);
   let pararDoc = null;
+  let vez = 0; // a leitura do dono que chega depois de trocar de conta não vale mais
   const pararAuth = onAuthStateChanged(auth, (user) => {
     pararDoc?.();
     pararDoc = null;
+    const minha = ++vez;
     if (!user) return cb({ estado: 'sem-login' });
     cb({ estado: 'carregando' });
     const matricula = (user.email || '').split('@')[0];
@@ -75,6 +77,7 @@ export function observarAcesso(cb) {
     let marcouAcesso = false;
     let ultimo = null;
     const emitir = (snap) => {
+      if (minha !== vez) return;
       if (!snap.exists()) return cb({ estado: 'sem-acesso', sugestao: { nome: user.displayName || '', matricula } });
       const d = snap.data();
       const perfil = { uid: user.uid, nome: d.nome, matricula: d.matricula, papel: d.papel, dono: dono === user.uid };
@@ -99,6 +102,7 @@ export function observarAcesso(cb) {
     }, () => cb({ estado: 'sem-acesso', sugestao: { nome: user.displayName || '', matricula } }));
   });
   return () => {
+    vez++;
     pararAuth();
     pararDoc?.();
   };

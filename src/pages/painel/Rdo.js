@@ -17,6 +17,7 @@ import { hoje, somarDias, completa, nomeDia, semana } from '../../lib/datas.js';
 import { toast } from '../../base/toast.js';
 
 let dia = null;
+let diaAberto = null; // o "hoje" de quando a tela abriu: virou o dia, volta para hoje
 const STATUS = { rascunho: 'Em preenchimento', fechado: 'Fechado', assinado: 'Assinado', planilha: 'Emitido na planilha' };
 const NOME_TIPO = Object.fromEntries(TIPOS_OCORRENCIA.map((t) => [t.id, t.nome]));
 
@@ -29,7 +30,7 @@ function semNumero(r) {
 export function paginaRdo(ctx) {
   const { calc, perfil, leitura } = ctx;
   usarRedesenho(() => ctx.redesenhar());
-  dia ||= hoje();
+  if (diaAberto !== hoje()) dia = diaAberto = hoje();
   const r = rdoDoDia(calc, dia);
   const s = r.salvo || {};
   const sugerido = observacoesSugeridas(r);
